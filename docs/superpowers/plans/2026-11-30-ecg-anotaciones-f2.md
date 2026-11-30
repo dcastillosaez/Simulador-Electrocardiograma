@@ -9,7 +9,7 @@ por latido e inspector de ese latido.
 llegó después y cambia parte del terreno; las diferencias están en «Qué cambia
 respecto al contrato».
 
-**Estado.** Tareas 0 y 1 implementadas el 30 de noviembre de 2026; el resto, sin
+**Estado.** Tareas 0 a 4 implementadas el 30 de noviembre de 2026; el resto, sin
 empezar. Redactado sobre `ffbffb4`.
 
 ## Lo primero: el PR no es el PR
@@ -130,9 +130,9 @@ cambian uno.
 **Cerrada cuando** las tres suites corren en cada PR y bloquean si fallan.
 
 **Resultado.** Las tres suites corren en cada PR y un golden alterado las pone en
-rojo. Quedan fuera los benchmarks, que dependen del reloj del runner. Que un fallo
-bloquee la fusión exige marcar el trabajo como obligatorio en la protección de
-`master`, y eso sigue pendiente.
+rojo. Quedan fuera los benchmarks, que dependen del reloj del runner. Los tres
+trabajos son obligatorios en la protección de `master`, que no se aplica a los
+administradores.
 
 ## Tarea 1 — El PR, de inicio a inicio
 
@@ -176,45 +176,57 @@ contradiciéndola.
 **Ficheros.** Crear `ecg_engine/pairing.py` y su test; modificar
 `heart_engine/electrical.py`.
 
-- [ ] Extraer una función pura que reciba los eventos y `pairs_by_index`, y
+- [x] Extraer una función pura que reciba los eventos y `pairs_by_index`, y
       devuelva P conducidas, P bloqueadas y QRS sin P.
-- [ ] `electrical.py` la usa. Sus tests pasan sin tocarlos.
+- [x] `electrical.py` la usa. Sus tests pasan sin tocarlos.
 
 **Cerrada cuando** solo hay una lógica de emparejamiento y la salida eléctrica no
 cambia.
+
+**Resultado.** Salida idéntica byte a byte en los trece ritmos del catálogo y 32
+pacientes, con ventanas de 10 s y de 250 ms. La función no habla de bloqueos, sino
+de ondas sin QRS: en una FA o una disociación tampoco lo tienen.
 
 ## Tarea 3 — Fiduciales en el motor
 
 **Ficheros.** Crear `ecg_engine/annotations.py` y `tests/unit/test_annotations.py`.
 
-- [ ] `annotate(events, *, atrial_organized, pairs_by_index, pr_is_measurable,
+- [x] `annotate(events, *, atrial_organized, pairs_by_index, pr_is_measurable,
       sample_rate_hz, previous_r_s)` devuelve las anotaciones y la última R.
-- [ ] Los fiduciales salen de `target_extent_s` y de los componentes de la plantilla.
-- [ ] Tests por ritmo: sinusal completo; Mobitz I con PR creciente y una P sola;
+- [x] Los fiduciales salen de `target_extent_s` y de los componentes de la plantilla.
+- [x] Tests por ritmo: sinusal completo; Mobitz I con PR creciente y una P sola;
       bloqueo completo y TV con P y QRS separados y `pr` nulo; flutter y FA sin
       `p`; FV sin anotaciones; paciente de 140 ms con QRS de 140.
-- [ ] Los intervalos coinciden con `measure` en ritmos regulares.
-- [ ] Los inicios y finales de P, QRS y T coinciden con los tramos de la
+- [x] Los intervalos coinciden con `measure` en ritmos regulares.
+- [x] Los inicios y finales de P, QRS y T coinciden con los tramos de la
       electricidad para el mismo evento.
-- [ ] El resultado no depende de cómo se trocee la ventana, RR incluido.
+- [x] El resultado no depende de cómo se trocee la ventana, RR incluido.
 
 **Cerrada cuando** la tabla de ritmos pasa y ningún golden cambia.
+
+**Resultado.** El contraste con la electricidad vive en `heart-engine`, el único que
+ve los dos lados. Con la P invisible (`p_scale=0`) `measure` publicaba un PR que no
+se puede medir: ahora da `NaN`, como la anotación.
 
 ## Tarea 4 — Publicación
 
 **Ficheros.** `ecg_api/cardiac.py`, `simulation.py`, `streaming.py`, sus tests y
 `apps/web/src/types/ws-messages.ts`.
 
-- [ ] Campo `annotations` sobre `electrical_events`, con su marca de agua.
-- [ ] `SimulationManager` guarda la última R y la olvida al cambiar de época.
-- [ ] `sample_index` es `round(t_s × frecuencia)`; un test lo compara con el índice
+- [x] Campo `annotations` sobre `electrical_events`, con su marca de agua.
+- [x] `SimulationManager` guarda la última R y la olvida al cambiar de época.
+- [x] `sample_index` es `round(t_s × frecuencia)`; un test lo compara con el índice
       que el cliente deduce de los frames.
-- [ ] `stream_cardiac` publica también si solo hay anotaciones.
-- [ ] Tests: sin duplicados ni huecos entre publicaciones; en pausa no sale nada;
+- [x] `stream_cardiac` publica también si solo hay anotaciones.
+- [x] Tests: sin duplicados ni huecos entre publicaciones; en pausa no sale nada;
       un fármaco que reconstruye la fuente no mezcla épocas en el RR.
 
 **Cerrada cuando** lo anunciado coincide con lo dibujado en una sesión de 60 s por
 cada ritmo con latidos.
+
+**Resultado.** Una fuente reconstruida empieza sin RR: la última R era de la vieja y
+quizá de un instante que ya no va a ocurrir. La `sample_index` se comprobó contra el
+pico real de la R en los frames codificados, con un error máximo de una muestra.
 
 ## Tarea 5 — Línea temporal en el cliente
 

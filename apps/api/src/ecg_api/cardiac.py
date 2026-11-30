@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from ecg_engine.annotations import BeatAnnotation
 from ecg_engine.mechanics import MechanicalProfile
 from ecg_engine.types import CardiacEvent, ImpulseOrigin
 from heart_engine import (
@@ -58,6 +59,7 @@ def cardiac_events_payload(
     pairs_by_index: bool = True,
     dissociated: bool = False,
     electrical_events: Sequence[CardiacEvent] | None = None,
+    annotations: Sequence[BeatAnnotation] = (),
 ) -> dict[str, Any]:
     """Compone el mensaje de contracciones para la ventana dada.
 
@@ -69,6 +71,9 @@ def cardiac_events_payload(
     La electricidad viaja aquí por la misma razón: sale de los mismos eventos,
     y un mensaje aparte permitiría que el impulso llegara sin su latido. La
     calcula `heart-engine`; aquí solo se compone el campo.
+
+    Las anotaciones llegan ya calculadas porque el RR necesita recordar la
+    última R entre mensajes, y esa memoria es de la sesión.
     """
     mechanical = derive_mechanical_events(events, profile, rr_s)
     return {
@@ -97,4 +102,5 @@ def cardiac_events_payload(
                 dissociated=dissociated,
             )
         ],
+        "annotations": [annotation.as_payload() for annotation in annotations],
     }

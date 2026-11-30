@@ -221,6 +221,46 @@ export interface ElectricalImpulsePayload {
   segments: ElectricalSegmentPayload[];
 }
 
+/** Una P o una T. Segundos relativos al `t_s` de su anotación. */
+export interface WaveFiducialsPayload {
+  onset_s: number;
+  peak_s: number;
+  offset_s: number;
+}
+
+/** `r_s` es la referencia temporal, no el punto más alto de cada tira. Un QRS
+ * ancho no tiene Q ni S diferenciadas. */
+export interface QrsFiducialsPayload {
+  onset_s: number;
+  q_s: number | null;
+  r_s: number;
+  s_s: number | null;
+  offset_s: number;
+}
+
+/** Dónde empieza y acaba cada onda de un latido, dicho por el motor: el cliente
+ * no detecta ondas ni calcula intervalos. `null` es «no existe aquí», nunca un
+ * error. Con `kind` auricular es una P que no llega a conducir. */
+export interface BeatAnnotationPayload {
+  kind: "atrial" | "ventricular";
+  index: number;
+  t_s: number;
+  /** El mismo instante en la coordenada canónica del trazado. */
+  sample_index: number;
+  template_id: string;
+  p: WaveFiducialsPayload | null;
+  qrs: QrsFiducialsPayload | null;
+  st: { onset_s: number; offset_s: number } | null;
+  t: WaveFiducialsPayload | null;
+  intervals_ms: {
+    pr: number | null;
+    qrs: number | null;
+    qt: number | null;
+    rr: number | null;
+    qtc: number | null;
+  };
+}
+
 export interface CardiacEventsMessage {
   type: "cardiac_events";
   t_start_s: number;
@@ -241,6 +281,9 @@ export interface CardiacEventsMessage {
   /** La secuencia eléctrica (fase H). Ausente en sesiones guardadas antes de
    * que existiera: se reproducen sin electricidad. */
   electrical?: ElectricalImpulsePayload[];
+  /** Los fiduciales de cada latido (fase F2). Ausente en sesiones guardadas
+   * antes de que existiera: se reproducen sin anotaciones. */
+  annotations?: BeatAnnotationPayload[];
 }
 
 export type ContractionModeName =
