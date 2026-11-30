@@ -19,7 +19,8 @@ from typing import Protocol, Sequence, runtime_checkable
 
 import numpy as np
 
-from .types import CardiacEvent, EventKind
+from .beat import get_template, onset_shift_s, target_extent_s
+from .types import CardiacEvent, EventKind, WaveTarget
 
 
 @runtime_checkable
@@ -46,13 +47,29 @@ class ConductionPolicy(Protocol):
 
 
 def _ventricular(source: CardiacEvent, pr_s: float, template_id: str) -> CardiacEvent:
-    """Crea el QRS que resulta de conducir una P, conservando su índice."""
+    """Crea el QRS que resulta de conducir una P, conservando su índice.
+
+    `pr_s` es el PR del papel, de inicio de P a inicio de QRS, y los eventos
+    marcan picos: la R se coloca restando lo que las separa. Sumar el PR al
+    pico de la P lo acortaba tanto más cuanto más ancho fuera el QRS, y un
+    PR pedido de 160 ms con un QRS de 220 se leía como 78 en el trazado.
+    """
     return CardiacEvent(
         kind=EventKind.VENTRICULAR,
-        t_s=source.t_s + pr_s,
+        t_s=source.t_s + pr_s - onset_shift_s(source.template_id, template_id),
         template_id=template_id,
         index=source.index,
     )
+
+
+def _max_peak_delay_s(pr_s: float, template_id: str) -> float:
+    """Cota del retardo entre el pico de la P y el de la R.
+
+    La política no conoce la plantilla auricular, así que no descuenta la
+    media P que queda antes de su pico: sobra margen, nunca falta.
+    """
+    qrs_start, _ = target_extent_s(get_template(template_id), WaveTarget.QRS)
+    return pr_s - qrs_start
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +90,7 @@ class FixedPR:
 
     @property
     def max_delay_s(self) -> float:
-        return self.pr_s
+        return _max_peak_delay_s(self.pr_s, self.template_id)
 
     def conduct(
         self,
@@ -109,8 +126,9 @@ class WenckebachPR:
 
     @property
     def max_delay_s(self) -> float:
-        """El PR de la última P que conduce, que es la penúltima del ciclo."""
-        return self.pr_base_s + (self.cycle_length - 2) * self.pr_increment_s
+        """Lo fija la última P que conduce, que es la penúltima del ciclo."""
+        longest_pr_s = self.pr_base_s + (self.cycle_length - 2) * self.pr_increment_s
+        return _max_peak_delay_s(longest_pr_s, self.template_id)
 
     def conduct(
         self,
@@ -149,7 +167,7 @@ class FixedRatioBlock:
 
     @property
     def max_delay_s(self) -> float:
-        return self.pr_s
+        return _max_peak_delay_s(self.pr_s, self.template_id)
 
     def conduct(
         self,

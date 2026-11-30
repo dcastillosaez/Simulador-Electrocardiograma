@@ -2,9 +2,9 @@
   "atrial_rate_hz": 5.0,
   "ventricular_rate_hz": 2.4999999999999996,
   "rr_mean_s": 0.4000000000000001,
-  "rr_std_s": 3.284083995358298e-16,
+  "rr_std_s": 3.3613671336335435e-16,
   "pr_mean_s": null,
   "qrs_duration_s": 0.0865,
   "qt_s": 0.39975,
-  "r_amplitude_lead_ii_v": 0.0010312343329829967
+  "r_amplitude_lead_ii_v": 0.0010271776696485777
 }

@@ -281,6 +281,10 @@ sin control de frecuencia ofrecido en la interfaz.
 | `CompleteBlock` | No conduce nada; el ventrículo late por su ritmo de escape |
 | `IrregularConduction` | Respuesta ventricular irregularmente irregular, sin depender de los eventos auriculares |
 
+El PR de las tres políticas que lo tienen es el del papel, del inicio de la P al
+inicio del QRS, sea cual sea la anchura del complejo. Los eventos marcan picos y
+la conversión es `onset_shift_s`. *Tests:* `test_pr_inicio_a_inicio.py`.
+
 **RM-20 — La conducción es determinista e independiente del troceado.** Un
 Wenckebach calcula su PR a partir del índice absoluto del evento, no de cuántas
 veces se le ha llamado: pedir la señal entera o por trozos da el mismo resultado

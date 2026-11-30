@@ -15,6 +15,8 @@ es decir 0,001 V.
 
 from __future__ import annotations
 
+import math
+
 from .custom_beat import custom_template, is_custom
 from .types import BeatTemplate, GaussianComponent, WaveTarget
 
@@ -141,13 +143,30 @@ def target_extent_s(
     return (start, end)
 
 
+def onset_shift_s(atrial_template_id: str, ventricular_template_id: str) -> float:
+    """Cuánto le falta a la distancia entre picos para ser el PR.
+
+    El PR va del inicio de la P al inicio del QRS, pero los eventos marcan
+    picos. Sumar esto a la distancia P-R da el PR, y restárselo al PR da la
+    distancia entre picos. Es una sola función porque la conducción coloca y
+    `measure` mide: con dos cuentas, el PR pedido y el publicado se separarían.
+    """
+    p_start, _ = target_extent_s(get_template(atrial_template_id), WaveTarget.P)
+    qrs_start, _ = target_extent_s(
+        get_template(ventricular_template_id), WaveTarget.QRS
+    )
+    return qrs_start - p_start
+
+
 def qrs_duration_s(template: BeatTemplate) -> float:
     start, end = target_extent_s(template, WaveTarget.QRS)
     return end - start
 
 
 def qt_duration_s(template: BeatTemplate) -> float:
-    """Del inicio del QRS al final de la T."""
+    """Del inicio del QRS al final de la T. Sin onda T no hay QT: NaN."""
+    if not any(c.amplitude_v for c in template.components_for(WaveTarget.T)):
+        return math.nan
     qrs_start, _ = target_extent_s(template, WaveTarget.QRS)
     _, t_end = target_extent_s(template, WaveTarget.T)
     return t_end - qrs_start

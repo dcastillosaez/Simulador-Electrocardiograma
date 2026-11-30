@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from ecg_engine.beat import onset_shift_s
 from ecg_engine.conduction import (
     CompleteBlock,
     FixedPR,
@@ -21,6 +22,11 @@ def atrial_train(count: int, interval_s: float = 0.857) -> list[CardiacEvent]:
         )
         for i in range(count)
     ]
+
+
+def pr_of(p: CardiacEvent, qrs: CardiacEvent) -> float:
+    """El PR del papel: de inicio de P a inicio de QRS."""
+    return qrs.t_s - p.t_s + onset_shift_s(p.template_id, qrs.template_id)
 
 
 def window_of(atrial: list[CardiacEvent]) -> tuple[float, float]:
@@ -44,14 +50,14 @@ def test_fixed_pr_offsets_each_qrs_by_the_pr_interval(rng):
     atrial = atrial_train(5)
     ventricular = FixedPR(pr_s=0.16).conduct(atrial, rng, *window_of(atrial))
     for p, qrs in zip(atrial, ventricular):
-        assert qrs.t_s == pytest.approx(p.t_s + 0.16)
+        assert pr_of(p, qrs) == pytest.approx(0.16)
 
 
 def test_first_degree_block_is_just_a_long_fixed_pr(rng):
     """El BAV de primer grado no es una política aparte: es FixedPR largo."""
     atrial = atrial_train(3)
     ventricular = FixedPR(pr_s=0.24).conduct(atrial, rng, *window_of(atrial))
-    assert ventricular[0].t_s == pytest.approx(0.24)
+    assert pr_of(atrial[0], ventricular[0]) == pytest.approx(0.24)
 
 
 def test_pure_policies_ignore_the_window(rng):
@@ -76,7 +82,7 @@ def test_wenckebach_lengthens_pr_until_a_beat_drops(rng):
     conducted_indices = {e.index for e in ventricular}
     for qrs in ventricular:
         p = atrial[qrs.index]
-        pr_intervals.append(qrs.t_s - p.t_s)
+        pr_intervals.append(pr_of(p, qrs))
 
     assert pr_intervals[:3] == pytest.approx([0.16, 0.20, 0.24])
     assert 3 not in conducted_indices  # el cuarto de cada ciclo cae
@@ -88,7 +94,7 @@ def test_wenckebach_resets_pr_after_the_dropped_beat(rng):
     atrial = atrial_train(8)
     ventricular = policy.conduct(atrial, rng, *window_of(atrial))
     fifth = next(e for e in ventricular if e.index == 4)
-    assert fifth.t_s - atrial[4].t_s == pytest.approx(0.16)
+    assert pr_of(atrial[4], fifth) == pytest.approx(0.16)
 
 
 def test_wenckebach_is_independent_of_chunk_boundaries(rng):

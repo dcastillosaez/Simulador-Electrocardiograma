@@ -7,7 +7,7 @@
   ],
   [
     "ventricular",
-    0.16,
+    0.17225,
     "normal_qrst",
     0
   ],
@@ -19,7 +19,7 @@
   ],
   [
     "ventricular",
-    0.99658,
+    1.00883,
     "normal_qrst",
     1
   ],
@@ -31,7 +31,7 @@
   ],
   [
     "ventricular",
-    1.81456,
+    1.82681,
     "normal_qrst",
     2
   ],
@@ -49,7 +49,7 @@
   ],
   [
     "ventricular",
-    3.267174,
+    3.279424,
     "normal_qrst",
     4
   ],
@@ -61,7 +61,7 @@
   ],
   [
     "ventricular",
-    4.154665,
+    4.166915,
     "normal_qrst",
     5
   ],
@@ -73,7 +73,7 @@
   ],
   [
     "ventricular",
-    5.004884,
+    5.017134,
     "normal_qrst",
     6
   ],
@@ -91,7 +91,7 @@
   ],
   [
     "ventricular",
-    6.450465,
+    6.462715,
     "normal_qrst",
     8
   ],
@@ -103,7 +103,7 @@
   ],
   [
     "ventricular",
-    7.310508,
+    7.322758,
     "normal_qrst",
     9
   ],
@@ -115,7 +115,7 @@
   ],
   [
     "ventricular",
-    8.173668,
+    8.185918,
     "normal_qrst",
     10
   ],
@@ -133,7 +133,7 @@
   ],
   [
     "ventricular",
-    9.65415,
+    9.6664,
     "normal_qrst",
     12
   ]
