@@ -9,8 +9,8 @@ por latido e inspector de ese latido.
 llegó después y cambia parte del terreno; las diferencias están en «Qué cambia
 respecto al contrato».
 
-**Estado.** Tareas 0 a 8 implementadas el 30 de noviembre de 2026; el resto, sin
-empezar. Redactado sobre `ffbffb4`.
+**Estado.** Tareas 0 a 8 implementadas el 30 de noviembre de 2026. De la 9 falta la
+revisión clínica, que firma una persona. Redactado sobre `ffbffb4`.
 
 ## Lo primero: el PR no es el PR
 
@@ -328,11 +328,16 @@ pantalla de verdad: lo comprobado es el texto que se anuncia.
 
 ## Tarea 9 — Cierre
 
-- [ ] Suites completas, y prueba en el navegador con sinusal, Mobitz I, bloqueo
+- [x] Suites completas, y prueba en el navegador con sinusal, Mobitz I, bloqueo
       completo, FA, FV y un paciente con QRS ancho.
-- [ ] Crear `docs/fase-f2/estado.md` y actualizar `requisitos-del-sistema.md`.
-- [ ] Subir a `CLAUDE.md` la definición de PR y la regla del emparejamiento único.
+- [x] Crear `docs/fase-f2/estado.md` y actualizar `requisitos-del-sistema.md`.
+- [x] Subir a `CLAUDE.md` la definición de PR y la regla del emparejamiento único.
 - [ ] Revisión clínica de fiduciales y definición de PR, firmada por una persona.
+
+**Resultado.** Los seis casos, en la aplicación y con lo que se vio, están en
+`docs/fase-f2/estado.md`, junto con la lista de lo que hay que revisar y el hueco para
+firmarlo. La definición de PR ya estaba en `CLAUDE.md` desde la tarea 1. Falta también
+recorrer un Mobitz I con un lector de pantalla real.
 
 ## Fuera de alcance
 
