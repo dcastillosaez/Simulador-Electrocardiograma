@@ -49,6 +49,30 @@ jobs:
           ECG_TEST_DB: ${{ matrix.motor }}
         run: uv run pytest -q
 
+  motores:
+    name: Motor (${{ matrix.paquete }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # Los golden viven en `ecg-engine`, y sin este trabajo un cambio que
+      # moviera la señal de un ritmo salía en verde: la API importa los motores,
+      # pero no ejecuta sus tests.
+      matrix:
+        paquete: [ecg-engine, heart-engine, pharmacology-engine]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - name: Sincronizar dependencias
+        working-directory: packages/${{ matrix.paquete }}
+        run: uv sync --extra dev
+      - name: Tests
+        working-directory: packages/${{ matrix.paquete }}
+        # Sin los benchmarks: miden milisegundos de reloj, y en un runner
+        # compartido fallarían por lo ocupada que esté la máquina.
+        run: uv run pytest -q --ignore=tests/benchmarks
+
   web:
     name: Frontend
     runs-on: ubuntu-latest

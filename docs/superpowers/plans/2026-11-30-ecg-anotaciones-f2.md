@@ -9,8 +9,8 @@ por latido e inspector de ese latido.
 llegó después y cambia parte del terreno; las diferencias están en «Qué cambia
 respecto al contrato».
 
-**Estado.** Tarea 1 implementada el 30 de noviembre de 2026 en la rama
-`fix/pr-inicio-a-inicio`; el resto, sin empezar. Redactado sobre `ffbffb4`.
+**Estado.** Tareas 0 y 1 implementadas el 30 de noviembre de 2026; el resto, sin
+empezar. Redactado sobre `ffbffb4`.
 
 ## Lo primero: el PR no es el PR
 
@@ -124,10 +124,15 @@ cambian uno.
 
 **Ficheros.** `.github/workflows/tests.yml`.
 
-- [ ] Añadir un trabajo con `ecg-engine`, `heart-engine` y `pharmacology-engine`.
-- [ ] Comprobar que falla si se altera un golden a propósito en una rama de prueba.
+- [x] Añadir un trabajo con `ecg-engine`, `heart-engine` y `pharmacology-engine`.
+- [x] Comprobar que falla si se altera un golden a propósito en una rama de prueba.
 
 **Cerrada cuando** las tres suites corren en cada PR y bloquean si fallan.
+
+**Resultado.** Las tres suites corren en cada PR y un golden alterado las pone en
+rojo. Quedan fuera los benchmarks, que dependen del reloj del runner. Que un fallo
+bloquee la fusión exige marcar el trabajo como obligatorio en la protección de
+`master`, y eso sigue pendiente.
 
 ## Tarea 1 — El PR, de inicio a inicio
 
