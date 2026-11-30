@@ -145,10 +145,13 @@ async def stream_cardiac(
     while True:
         if manager.state is SimulationState.RUNNING:
             events = manager.cardiac_events()
-            # Con contracciones o con electricidad: una aurícula que conduce
-            # sin que el ventrículo se contraiga —o un impulso bloqueado en el
-            # nodo AV entre dos latidos— también es algo que enseñar.
-            if events is not None and (events["events"] or events["electrical"]):
+            # Con contracciones, con electricidad o con anotaciones: una
+            # aurícula que conduce sin que el ventrículo se contraiga —o un
+            # impulso bloqueado en el nodo AV entre dos latidos— también es
+            # algo que enseñar.
+            if events is not None and (
+                events["events"] or events["electrical"] or events["annotations"]
+            ):
                 await publish(events)
             state = manager.heart_state()
             if state is not None:

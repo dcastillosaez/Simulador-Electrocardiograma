@@ -21,13 +21,9 @@ versionado `data/activation-timing.yaml`, que cita la fuente de cada número.
 El nodo AV absorbe el resto del PR, así que un bloqueo de primer grado sale
 sin caso especial: su PR es más largo y su nodo AV dura más.
 
-Qué conduce no se decide aquí, sino en la política de conducción del motor de
-señal: `BeatBasedSource.events` entrega cada P junto con el QRS que provoca,
-aunque ese QRS caiga después del final de la ventana. Una P sin QRS del mismo
-índice en la misma llamada es una P bloqueada, y eso se sabe sin mirar al
-futuro. Solo vale cuando la política conserva el índice (`pairs_by_index`): en
-un bloqueo completo, en una TV o en una FA los QRS se numeran aparte, y
-emparejarlos por índice inventaría conducción.
+Qué conduce no se decide aquí: lo decide la política de conducción del motor de
+señal, y `ecg_engine.pairing` dice qué QRS provoca cada P. Con la aurícula
+organizada, una P sin QRS es una P que se queda en el nodo AV.
 """
 
 from __future__ import annotations
@@ -42,7 +38,8 @@ import yaml
 
 from ecg_engine.beat import get_template, target_extent_s
 from ecg_engine.mechanics import ContractionMode, MechanicalProfile
-from ecg_engine.types import CardiacEvent, EventKind, ImpulseOrigin, WaveTarget
+from ecg_engine.pairing import pair_atrioventricular
+from ecg_engine.types import CardiacEvent, ImpulseOrigin, WaveTarget
 
 logger = logging.getLogger(__name__)
 
@@ -240,29 +237,23 @@ def derive_electrical_impulses(
     """
     timing = timing or load_activation_timing()
     atrial_organized = profile.atrial_mode is ContractionMode.SYNCHRONOUS
-    atrial_by_index = {e.index: e for e in events if e.kind is EventKind.ATRIAL}
-    ventricular = [e for e in events if e.kind is EventKind.VENTRICULAR]
-    conducted_by_index = (
-        {e.index: e for e in ventricular if e.index in atrial_by_index}
-        if pairs_by_index
-        else {}
-    )
+    pairing = pair_atrioventricular(events, pairs_by_index=pairs_by_index)
 
     impulses: list[ElectricalImpulse] = []
 
     if atrial_organized:
-        for p in atrial_by_index.values():
+        for p in pairing.unconducted:
+            # Llega al nodo AV y ahí se queda: el tramo AV es una marca en el
+            # final de la P, sin nada detrás.
             segments = _atrial_segments(p, atrial_origin, timing)
-            qrs = conducted_by_index.get(p.index)
             _, p_end = _extent(p, WaveTarget.P)
-            if qrs is None:
-                # Llega al nodo AV y ahí se queda: el tramo AV es una marca en
-                # el final de la P, sin nada detrás.
-                segments.append(Segment(Structure.AV_NODE, p_end, p_end))
-                impulses.append(
-                    ElectricalImpulse(p.index, atrial_origin, BLOCKED, tuple(segments))
-                )
-                continue
+            segments.append(Segment(Structure.AV_NODE, p_end, p_end))
+            impulses.append(
+                ElectricalImpulse(p.index, atrial_origin, BLOCKED, tuple(segments))
+            )
+        for p, qrs in pairing.conducted:
+            segments = _atrial_segments(p, atrial_origin, timing)
+            _, p_end = _extent(p, WaveTarget.P)
             more, compressed = _ventricular_segments(qrs, timing, p_end, True)
             if compressed:
                 _report_compression(
@@ -279,17 +270,19 @@ def derive_electrical_impulses(
                 )
             )
 
-    for qrs in ventricular:
-        if atrial_organized and qrs.index in conducted_by_index:
-            continue  # ya va dentro del impulso de su P
-        from_atria = (
-            not atrial_organized
-            and not dissociated
-            and _atria_drive_ventricles(profile)
-        )
+    from_atria = (
+        not atrial_organized
+        and not dissociated
+        and _atria_drive_ventricles(profile)
+    )
+    # Con la aurícula organizada, un QRS emparejado ya va dentro del impulso de
+    # su P. Sin organizar, la onda que lo conduce solo fija su tramo AV.
+    remaining = [(None, qrs) for qrs in pairing.unpaired]
+    if not atrial_organized:
+        remaining += pairing.conducted
+    for wave, qrs in remaining:
         if from_atria:
-            f_wave = atrial_by_index.get(qrs.index) if pairs_by_index else None
-            av_from = _extent(f_wave, WaveTarget.P)[1] if f_wave is not None else None
+            av_from = _extent(wave, WaveTarget.P)[1] if wave is not None else None
             segments, compressed = _ventricular_segments(qrs, timing, av_from, True)
             impulses.append(
                 ElectricalImpulse(

@@ -18,8 +18,8 @@ from typing import Sequence
 
 import numpy as np
 
-from .beat import get_template, onset_shift_s, qrs_duration_s, qt_duration_s
-from .types import LEAD_ORDER, CardiacEvent, EventKind
+from .beat import get_template, has_wave, onset_shift_s, qrs_duration_s, qt_duration_s
+from .types import LEAD_ORDER, CardiacEvent, EventKind, WaveTarget
 
 PR_DISSOCIATION_THRESHOLD_S: float = 0.05
 """Por encima de esta dispersión, el PR deja de considerarse medible.
@@ -204,6 +204,8 @@ def _pr_mean_s(events: Sequence[CardiacEvent], pr_is_measurable: bool) -> float:
     if _is_dissociated(intervals):
         return math.nan  # disociación auriculoventricular
     atrial = [e for e in events if e.kind is EventKind.ATRIAL]
+    if not all(has_wave(get_template(e.template_id), WaveTarget.P) for e in atrial):
+        return math.nan  # conduce, pero sin P visible no hay desde dónde medir
     shifts = []
     for qrs in (e for e in events if e.kind is EventKind.VENTRICULAR):
         preceding = int(np.searchsorted(atrial_times, qrs.t_s, side="right")) - 1

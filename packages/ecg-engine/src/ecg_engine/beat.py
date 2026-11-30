@@ -143,6 +143,12 @@ def target_extent_s(
     return (start, end)
 
 
+def has_wave(template: BeatTemplate, target: WaveTarget) -> bool:
+    """Si la onda se ve. Una de amplitud cero conserva su sitio en el tiempo,
+    pero sobre el papel no hay nada que medir."""
+    return any(c.amplitude_v for c in template.components_for(target))
+
+
 def onset_shift_s(atrial_template_id: str, ventricular_template_id: str) -> float:
     """Cuánto le falta a la distancia entre picos para ser el PR.
 
@@ -165,7 +171,7 @@ def qrs_duration_s(template: BeatTemplate) -> float:
 
 def qt_duration_s(template: BeatTemplate) -> float:
     """Del inicio del QRS al final de la T. Sin onda T no hay QT: NaN."""
-    if not any(c.amplitude_v for c in template.components_for(WaveTarget.T)):
+    if not has_wave(template, WaveTarget.T):
         return math.nan
     qrs_start, _ = target_extent_s(template, WaveTarget.QRS)
     _, t_end = target_extent_s(template, WaveTarget.T)

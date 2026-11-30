@@ -17,8 +17,9 @@ from enum import Enum
 import numpy as np
 
 from ecg_engine import EcgEngine, EngineParams
+from ecg_engine.annotations import annotate
 from ecg_engine.catalog import get_rhythm
-from ecg_engine.mechanics import MechanicalProfile
+from ecg_engine.mechanics import ContractionMode, MechanicalProfile
 from ecg_engine.types import ImpulseOrigin
 from heart_engine import HeartState
 from pharmacology_engine import DrugAdministration, PharmacologyError, Route
@@ -80,6 +81,7 @@ class SimulationManager:
         self._cardiac_published_until_s: float = 0.0
         self._electrical_published_until_s: float = 0.0
         self._electrical_source_s: float = 0.0
+        self._last_r_s: float | None = None
         # Los parámetros **de mando**: lo que el usuario pidió, no lo que el
         # motor está generando. Los dos coinciden mientras no haya fármacos
         # a bordo y divergen en cuanto los hay, y separarlos es lo que
@@ -120,6 +122,7 @@ class SimulationManager:
         self._cardiac_published_until_s = 0.0
         self._electrical_published_until_s = 0.0
         self._electrical_source_s = 0.0
+        self._last_r_s = None
         # El motor ya recortó los parámetros a los rangos del ritmo, así que
         # el mando se toma de él y no del mensaje: arrancar un bloqueo AV a
         # 300 lpm dejaría un basal farmacológico que el motor de señal nunca
@@ -313,20 +316,21 @@ class SimulationManager:
         ):
             return None
         definition = get_rhythm(self.rhythm_id)
-        # El catálogo no sabe si un paciente inventado tiene PR: depende de la
-        # conducción que le haya escrito el usuario.
-        patient = self._engine.params.patient
         return measurements_payload(
             source=self._engine.source,
             window=self._window,
             t_end_s=self._engine.t_s,
-            pr_is_measurable=(
-                patient.pr_is_measurable
-                if patient is not None
-                else definition.pr_is_measurable
-            ),
+            pr_is_measurable=self._pr_is_measurable(),
             atrial_activity=definition.atrial_activity,
         )
+
+    def _pr_is_measurable(self) -> bool:
+        """El catálogo no sabe si un paciente inventado tiene PR: depende de la
+        conducción que le haya escrito el usuario."""
+        patient = self._engine.params.patient
+        if patient is not None:
+            return patient.pr_is_measurable
+        return get_rhythm(self.rhythm_id).pr_is_measurable
 
     def _profile(self) -> MechanicalProfile:
         """El perfil mecánico vigente.
@@ -369,12 +373,28 @@ class SimulationManager:
         if self._engine.source_started_s != self._electrical_source_s:
             self._electrical_source_s = self._engine.source_started_s
             self._electrical_published_until_s = self._engine.source_started_s
+            # La última R era de la fuente vieja, quizá anunciada para un
+            # instante que ya no va a ocurrir: no hay RR que medir desde ella.
+            self._last_r_s = None
         e_start_s = self._electrical_published_until_s
         e_end_s = max(e_start_s, t_end_s + ELECTRICAL_LOOKAHEAD_S)
         electrical_events = (
             source.events(e_start_s, e_end_s) if hasattr(source, "events") else []
         )
         self._electrical_published_until_s = e_end_s
+
+        profile = self._profile()
+        pairs_by_index = bool(getattr(source, "pairs_by_index", False))
+        # Las anotaciones van con la misma ventana que la electricidad: son los
+        # mismos latidos, y lo anunciado es lo que se dibuja.
+        annotations, self._last_r_s = annotate(
+            electrical_events,
+            atrial_organized=profile.atrial_mode is ContractionMode.SYNCHRONOUS,
+            pairs_by_index=pairs_by_index,
+            pr_is_measurable=self._pr_is_measurable(),
+            sample_rate_hz=self._engine.sample_rate_hz,
+            previous_r_s=self._last_r_s,
+        )
 
         # Hay ritmos SIN frecuencia, y no por accidente: el catálogo declara
         # 0 lpm para la fibrilación ventricular porque una FV no tiene
@@ -388,15 +408,16 @@ class SimulationManager:
 
         return cardiac_events_payload(
             events=events,
-            profile=self._profile(),
+            profile=profile,
             rr_s=rr_s,
             t_start_s=t_start_s,
             t_end_s=t_end_s,
             source_started_s=self._engine.source_started_s,
             atrial_origin=self._atrial_origin(),
-            pairs_by_index=bool(getattr(source, "pairs_by_index", False)),
+            pairs_by_index=pairs_by_index,
             dissociated=bool(getattr(source, "is_dissociated", False)),
             electrical_events=electrical_events,
+            annotations=annotations,
         )
 
     def _atrial_origin(self) -> ImpulseOrigin:
