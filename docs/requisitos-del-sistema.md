@@ -3,8 +3,9 @@
 > Documento de referencia único: qué hace la aplicación, con qué fundamento
 > clínico, cómo se comporta como simulador y qué test demuestra cada cosa.
 >
-> Fecha: 31 de agosto de 2026 · rama `research/corazon-3d-fma7274`
-> · motor de ECG 1.0.0 · motor farmacológico 1.0.0 · heart-engine 0.1.0 · API 0.1.0
+> Fecha: 31 de agosto de 2026 · rama `research/corazon-3d-fma7274`. Las
+> anotaciones fisiológicas (fase F2) se añadieron el 30 de noviembre de 2026
+> · motor de ECG 1.1.0 · motor farmacológico 1.0.0 · heart-engine 0.1.0 · API 0.1.0
 
 ---
 
@@ -375,6 +376,19 @@ ondas F a 300/min son un hallazgo diagnóstico de primera línea.
 `test_measuring.py` → `test_ventricular_fibrillation_has_neither_rate`;
 `apps/web/src/ui/WorkspaceInspector.test.tsx` (etiqueta «Fibrilatoria» / «Ausente»
 en lugar de un guion, que se leería como fallo del simulador).
+
+**RM-27b — Anotaciones de cada latido.** El motor publica dónde empieza, culmina
+y acaba cada onda, y los intervalos de ese latido. Salen de la plantilla que lo
+dibuja; no se detecta nada en la señal. `null` significa que no existe: una FA no
+tiene P, una P bloqueada no tiene QRS y una FV no tiene latidos. No sustituye a
+RM-22, que promedia diez segundos.
+*Tests:* `ecg-engine/tests/unit/test_annotations.py` (56),
+`heart-engine/tests/test_annotations_agree.py` (19).
+
+**RM-27c — Qué P provoca cada QRS se decide en un solo sitio.** La propagación
+eléctrica y las anotaciones usan `pair_atrioventricular`: dos copias acabarían
+enseñando un latido conducido en el corazón y bloqueado en el papel.
+*Test:* `ecg-engine/tests/unit/test_pairing.py` (14).
 
 ### 2.7 Mecánica cardíaca
 
@@ -854,6 +868,12 @@ que es lo que exige `new Float32Array(buffer, 40, n)` en JavaScript.
 `test_cardiac.py` → `test_el_payload_declara_su_ventana`,
 `test_los_eventos_no_se_repiten_entre_llamadas`.
 
+**RS-12b — Las anotaciones viajan en `cardiac_events`,** con la ventana adelantada
+y la marca de agua de la electricidad. No se repiten ni dejan huecos, llegan antes
+de reproducirse, no mezclan épocas en el RR y su `sample_index` es el de los
+frames. Un mensaje con solo anotaciones también se publica.
+*Test:* `apps/api/tests/test_annotations.py` (42).
+
 **RS-13 — Cola de salida con descarte del más antiguo.** 20 frames de capacidad;
 cuando se llena se tira el más viejo, porque en un monitor lo que importa es lo
 último.
@@ -1002,15 +1022,16 @@ restante e intensidad, e interacciones activas.
 
 **RI-13 — Inspector.** Las dos frecuencias con su relación AV, los intervalos
 (RR, PR, QRS, QT, QTc) con huecos explícitos cuando no son medibles, la zona del
-eje y el panel de medición.
-*Tests:* `ui/WorkspaceInspector.test.tsx` (7), `ui/MeasurePanel.test.tsx` (5).
+eje, el panel de medición y, en congelado, la ficha de un latido.
+*Tests:* `ui/WorkspaceInspector.test.tsx` (17), `ui/MeasurePanel.test.tsx` (14).
 
 ### 6.3 Congelado y medición
 
 **RI-14 — Congelar en el mismo frame que el clic.** Sobre el congelado se mide
-con tres herramientas: regla, calibre y RR.
-*Tests:* `measure/session.test.ts` (13), `measure/formulas.test.ts` (8),
-`ui/MeasureOverlay.test.tsx` (5), `render/measure-geometry.test.ts` (12),
+con seis herramientas: regla, calibre y RR, que llevan marcas, y PR, QRS y QT, que
+leen la anotación del latido elegido.
+*Tests:* `measure/session.test.ts` (19), `measure/formulas.test.ts` (8),
+`ui/MeasureOverlay.test.tsx` (5), `ui/MeasureOverlay.annotations.test.tsx` (6), `render/measure-geometry.test.ts` (12),
 `render/sample-index.test.ts` (9).
 
 **RI-15 — Δt exacto por índices de muestra.** La distancia se calcula restando
@@ -1021,20 +1042,34 @@ equivalente en lpm —`null` cuando las dos marcas caen en la misma muestra—.
 *Test:* `measure/formulas.test.ts` → `caliperReadout`, «formateadores».
 
 **RI-16 — Tres modos de enganche:** a la señal, a la rejilla y al pico R
-(ventana de ±150 ms, amplitud mínima 0,25 mV: es preferible no enganchar a
-enganchar en un artefacto).
-*Test:* `measure/snap.test.ts` (8).
+que publica el motor (ventana de ±150 ms). No se busca ningún pico en la señal: en
+una FV hay picos de sobra y ninguna R. Si no engancha, se dice.
+*Test:* `measure/snap.test.ts` (14).
 
 **RI-17 — Zoom por velocidad de papel.** Escalones 25 / 50 / 100 mm/s, no una
 escala continua: el número en pantalla tiene que ser uno que el alumno reconozca
 delante de una máquina. La ventana visible no puede desplazarse a zonas nunca
 escritas, que pintarían una línea plana con aspecto de señal.
-*Test:* `measure/zoom.test.ts` (9) → `nextPaperSpeed`, `clampStart`.
+*Test:* `measure/zoom.test.ts` (13) → `nextPaperSpeed`, `clampStart`, `followSpan`.
 
 **RI-18 — Lupa.** Aumento declarado, rejilla propia y encuadre que no corta el
 pico ni oculta el punto medido.
 *Test:* `render/overlay-layer.test.ts` (21) → «lupa», «encuadre de la lupa»,
 «region medible».
+
+**RI-18b — Anotaciones sobre el congelado.** Apagadas al congelar y al cambiar de
+sesión, porque enseñar la respuesta antes de medir anula el ejercicio. Brackets de
+PR, QRS y QT en la tira activa y una onda resaltada en todas, a la muestra exacta
+y sin color como única señal. No se pinta lo que aún no está en el papel ni lo que
+tiene un hueco de red en los extremos o en medio.
+*Tests:* `render/annotation-layer.test.ts` (37),
+`cardiac/annotation-timeline.test.ts` (19),
+`ui/Cardiac3D/useCardiacTimeline.retention.test.ts` (5).
+
+**RI-18c — Paso por latido.** Con botón o con Re Pág y Av Pág, P sin conducir
+incluidas. La ventana y el repaso siguen al latido, y cada paso se anuncia una
+sola vez con el mismo texto que se dibuja.
+*Test:* `ui/BeatInspector.test.tsx` (6).
 
 ### 6.4 Exportación
 
@@ -1263,15 +1298,15 @@ creemos.
 
 | Suite | Casos |
 |---|---|
-| `ecg-engine` (unitarios + golden + benchmarks) | 298 |
-| `pharmacology-engine` | 109 |
-| `heart-engine` | 16 |
-| `apps/api` (unitarios + integración) | 228 |
-| `apps/web` (Vitest) | 469 |
+| `ecg-engine` (unitarios + golden + benchmarks) | 667 |
+| `pharmacology-engine` | 111 |
+| `heart-engine` | 77 |
+| `apps/api` (unitarios + integración) | 357 |
+| `apps/web` (Vitest) | 733 |
 | `packages/ui-system` (Vitest) | 62 |
 | `apps/web` (Playwright, e2e) | 1 |
 | `apps/desktop` (Rust) | 19 |
-| **Total** | **1 202** |
+| **Total** | **2 027** |
 
 Los tests de API corren en CI contra **Postgres y SQLite**, con la misma batería.
 
@@ -1320,6 +1355,8 @@ Declarado explícitamente, para que nadie lo lea como un defecto:
 - **Del catálogo clínico de referencia faltan** BRI/BCRD, pericarditis,
   hiper/hipopotasemia, hiper/hipocalcemia, WPW y torsades. El patrón de overlay
   que ya funciona en el IAM inferior es la vía por la que entran.
+- **La revisión clínica de las anotaciones está pendiente.** Los límites de cada
+  onda son los del motor, a ±2,5 desviaciones típicas (`docs/fase-f2/estado.md`).
 - **Sin evaluación automática del alumno ni editor de escenarios.** Son los
   niveles 2 y 3 del producto; hoy está construido el nivel de simulador clínico.
 - **Fase G pendiente de terceros, no de programación:** un certificado de firma
@@ -1354,14 +1391,15 @@ Declarado explícitamente, para que nadie lo lea como un defecto:
 | Ciclo de vida del WS | `ecg_api/routers/simulation_ws.py` | `test_simulation_ws.py` (17), `test_pharmacology_ws.py` (8) |
 | Medidas publicadas | `ecg_api/measuring.py` | `test_measuring.py` (18) |
 | Mecánica publicada | `ecg_api/cardiac.py` | `test_cardiac.py` (8) |
+| Anotaciones del latido | `ecg_engine/annotations.py`, `pairing.py`, `ecg_api/cardiac.py` | `test_annotations.py` (56 y 42), `test_pairing.py` (14), `test_annotations_agree.py` (19) |
 | Persistencia | `ecg_api/db/`, `persistence.py` | `test_persistence.py`, `test_portable_schema.py`, `test_migration.py`, `test_seed.py` |
 | Modo degradado | `ecg_api/main.py` | `test_degraded_mode.py` (5) |
 | Seguridad de la API | `limits.py`, `security_headers.py`, `desktop_auth.py`, `config.py` | `test_limits.py`, `test_security_headers.py`, `test_desktop_auth.py`, `test_cors.py`, `test_config.py` |
 | Runtime del cliente | `apps/web/src/simulation-runtime/` | 79 casos en 8 ficheros |
-| Render del ECG | `apps/web/src/render/` | 146 casos en 12 ficheros |
-| Medición | `apps/web/src/measure/` | 38 casos en 4 ficheros |
+| Render del ECG | `apps/web/src/render/` | 195 casos en 13 ficheros |
+| Medición | `apps/web/src/measure/` | 54 casos en 4 ficheros |
 | Estado de sesión | `apps/web/src/state/session-store.ts` | 11 casos |
 | Paneles y controles | `apps/web/src/ui/` (sin Cardiac3D) | 119 casos |
-| Corazón 3D | `apps/web/src/ui/Cardiac3D/`, `src/cardiac/` | 76 casos |
+| Corazón 3D | `apps/web/src/ui/Cardiac3D/`, `src/cardiac/` | 222 casos |
 | Sistema de diseño | `packages/ui-system/` | 62 casos |
 | Escritorio | `apps/desktop/src-tauri/` | 19 casos |

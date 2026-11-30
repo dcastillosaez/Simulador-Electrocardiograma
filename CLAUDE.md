@@ -14,6 +14,7 @@ Este fichero son reglas, no estado. El estado y el porqué de cada decisión viv
 - `docs/fase-d/valvulas.md` — el ciclo de las cuatro válvulas y cómo se sintetizaron las poses.
 - `docs/fase-h/propagacion-electrica.md` — especificación de la propagación eléctrica en el corazón 3D, implementada de H1 a H5.
 - `docs/fase-h/estado.md` — qué está hecho de la fase H, qué se comprobó, en qué se apartó de la especificación y qué espera revisión humana (anatomía de H1, tiempos de H2, FPS en la máquina de referencia).
+- `docs/fase-f2/estado.md` — anotaciones fisiológicas de cada latido: qué está hecho, qué se comprobó y la revisión clínica que falta por firmar.
 - `docs/requisitos-del-sistema.md` y `docs/instalacion.md`.
 - `Instrucciones.md.txt` e `Instrucciones_Electrocardiograma.md` — el brief original, como contexto histórico.
 
@@ -61,9 +62,13 @@ Reglas que no se deducen leyendo el código y que, si se rompen, rompen algo.
 
 **La electricidad es la tercera línea temporal, con el mismo reloj.** El servidor manda los instantes de cada tramo (`heart-engine/electrical.py`, dentro de `cardiac_events`) y el cliente solo interpola el pulso; despolarización y contracción no se funden, para que una disociación electromecánica pueda existir. El origen de un impulso lo declaran el catálogo (`atrial_origin`), la `PatientSpec` y las políticas (`pairs_by_index`), nunca se deduce emparejando índices. Su ventana se publica adelantada, pero siempre dentro de `RENDER_MARGIN_S`: anunciar un evento que el motor aún no ha fijado sería anunciar lo que quizá no se dibuje.
 
+**Qué P provoca cada QRS se decide en un solo sitio**, `pair_atrioventricular` (`ecg_engine/pairing.py`). Lo usan la propagación eléctrica y las anotaciones; una segunda copia acabaría enseñando un latido conducido en el corazón y bloqueado en el papel.
+
+**Las ondas las anota el motor y el cliente no detecta ninguna.** Los fiduciales salen de la plantilla que dibuja el latido (`annotations.py`) y viajan en `cardiac_events`, con la misma ventana y la misma marca de agua que la electricidad; `null` significa que eso no existe, no que falle. El cliente solo enseña ondas que ya están enteras en el papel, no pinta la que tenga un hueco de red y empieza con las anotaciones apagadas: dar la respuesta antes de medir anula el ejercicio. La ficha de un latido y la media de diez segundos no se funden.
+
 **Los tiempos de activación son datos con fuente.** Viven en `packages/heart-engine/src/heart_engine/data/activation-timing.yaml`, con referencia completa por valor, `version` y `revision_clinica`. Un valor sin fuente no entra: el motor usa el límite que ya marca el trazado y el YAML lo lista en `sin_fuente`.
 
-**Lo que dibuja el corazón es función pura del tiempo.** Pose, válvulas, pulso, tejido y actividad continua se calculan del instante y de las líneas temporales, sin nada acumulado entre fotogramas; lo caótico lleva semilla fija. Por eso el repaso del trazado congelado funciona: mueve un cursor (`PlaybackClock`) y nunca consume el buffer ni habla con el servidor. La poda de las líneas temporales es contra la cabeza del directo, con margen igual al papel.
+**Lo que dibuja el corazón es función pura del tiempo.** Pose, válvulas, pulso, tejido y actividad continua se calculan del instante y de las líneas temporales, sin nada acumulado entre fotogramas; lo caótico lleva semilla fija. Por eso el repaso del trazado congelado funciona: mueve un cursor (`PlaybackClock`) y nunca consume el buffer ni habla con el servidor. La poda de las líneas temporales es contra la cabeza del directo, con margen igual al papel, y va con los mensajes (`useCardiacTimeline`), no con el dibujo: tiene que correr aunque la escena no esté montada.
 
 **La conducción se deforma con su cámara.** Cuelga de un grupo por cámara, con el pivote del nodo y su misma fila de `DEFORMATION`: los pivotes del `.glb` difieren y un grupo compartido se despega de la pared. Los trayectos y el mapa de activación se generan con `docs/fase-h/build-conduction-paths.py` y `build-activation-map.py`, que validan contra las dos pieles en siete puntos del ciclo y regeneran idéntico con `--check`; no se editan a mano. Ningún módulo de la propagación pregunta por un `rhythm_id`, y un test lo comprueba.
 
