@@ -41,6 +41,14 @@ function renderInspector(
       }
       physiology={null}
       measureSession={null}
+      beatStep={null}
+      annotations={{
+        visible: false,
+        isEmpty: true,
+        highlight: null,
+        onToggle: vi.fn(),
+        onHighlightChange: vi.fn(),
+      }}
       onToolChange={vi.fn()}
       onSnapChange={vi.fn()}
     />

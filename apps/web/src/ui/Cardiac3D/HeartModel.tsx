@@ -75,15 +75,6 @@ export interface HeartModelProps {
   onSelectStructure?: (structure: ConductionStructure | null) => void;
 }
 
-/** Cuánto se descarta de la cola por detrás de la cabeza de reproducción. Un
- * segundo cubre de sobra la contracción más larga en curso. */
-const PRUNE_MARGIN_S = 1;
-
-/** Cada cuántos fotogramas se poda. Filtrar un array en cada uno de los 60
- * ticks por segundo es trabajo tirado: la cola crece a unos dos eventos por
- * segundo. */
-const PRUNE_EVERY_FRAMES = 120;
-
 export function HeartModel({
   clock,
   heartStates,
@@ -109,7 +100,6 @@ export function HeartModel({
     () => bindValveNodes(scene as unknown as Object3DLike),
     [scene]
   );
-  const frameCount = useRef(0);
   const conductionGroups = useRef<Partial<Record<ConductionGroupName, Group>>>({});
 
   // Un material por estructura, creado una vez. El `.glb` no trae ninguno
@@ -345,18 +335,6 @@ export function HeartModel({
     const tS = clock.timeS;
     if (tS === null) return;
 
-    frameCount.current += 1;
-    const liveS = clock.liveTimeS;
-    if (liveS !== null && frameCount.current % PRUNE_EVERY_FRAMES === 0) {
-      // La poda va contra la cabeza del directo y no contra `tS`, que en el
-      // repaso va hacia atrás: podar contra el cursor tiraría justo el pasado
-      // que se quiere mirar. El margen es lo que abarca el papel.
-      const horizon = liveS - clock.retentionS - PRUNE_MARGIN_S;
-      timeline.current.prune(horizon);
-      valves.current.prune(horizon);
-      electrical.current.prune(horizon);
-      heartStates.current.prune(horizon);
-    }
     const heartState = heartStates.current.valuesAt(tS) ?? latestHeartState;
 
     const atria = excursionFor("atria", tS, timeline.current, heartState);

@@ -156,10 +156,10 @@ export function HeartScene({
   onSelectStructure,
   followStructure = false,
 }: HeartSceneProps) {
-  const own = useCardiacTimeline(runtime, cardiac === undefined);
-  const { timeline, valves, electrical, heartStates, heartState } = cardiac ?? own;
   const ownClock = useMemo(() => new PlaybackClock(runtime.buffer), [runtime]);
   const clock = sharedClock ?? ownClock;
+  const own = useCardiacTimeline(runtime, clock, cardiac === undefined);
+  const { timeline, valves, electrical, heartStates, heartState } = cardiac ?? own;
   const [preset, setPreset] = useState<CameraPreset>(DEFAULT_PRESET);
   const [isolated, setIsolated] = useState<ReadonlySet<HeartGroup>>(new Set());
   const [opacity, setOpacity] = useState(1);

@@ -84,6 +84,9 @@ export function composeSnapshotLines(session: MeasurementSession | null): string
   if (result.kind === "cursor") {
     return [result.lead, formatSeconds(result.timestampS), formatMv(result.voltageV * 1000)];
   }
+  if (result.kind === "interval") {
+    return result.ms === null ? [] : [`${result.interval} ${formatMs(result.ms)}`];
+  }
   return [
     `Δt ${formatMs(result.readout.deltaMs)}`,
     `ΔV ${formatMv(result.readout.deltaMv)}`,

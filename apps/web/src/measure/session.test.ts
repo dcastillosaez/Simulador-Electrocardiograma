@@ -132,3 +132,52 @@ describe("sesion de medicion", () => {
     expect(isColdChange(antes, despues)).toBe(true);
   });
 });
+
+describe("herramientas que leen la anotación", () => {
+  const BEAT = {
+    kind: "ventricular" as const,
+    index: 0,
+    t_s: 2,
+    sample_index: 1000,
+    template_id: "normal_qrst",
+    p: null,
+    qrs: { onset_s: -0.04, q_s: null, r_s: 0, s_s: null, offset_s: 0.05 },
+    st: null,
+    t: null,
+    intervals_ms: { pr: 160, qrs: 90, qt: null, rr: null, qtc: null },
+  };
+
+  it.each([
+    ["pr", "PR", 160],
+    ["qrs", "QRS", 90],
+    ["qt", "QT", null],
+  ] as const)("%s da el número del motor, o null", (tool, interval, ms) => {
+    const s = apply(
+      createSession(tool),
+      { type: "place", point: point(1010) },
+      { ...CTX, beat: BEAT }
+    );
+    expect(s.result).toEqual({ kind: "interval", interval, ms, beat: BEAT });
+  });
+
+  it("el clic elige latido y no pone marcas, por más que se repita", () => {
+    let s = createSession("pr");
+    for (const at of [1010, 1500, 2000]) {
+      s = apply(s, { type: "place", point: point(at) }, { ...CTX, beat: BEAT });
+      expect(s.markers).toEqual([]);
+      expect(s.anchor?.sampleIndex).toBe(at);
+    }
+  });
+
+  it("sin latido anotado lo dice, y no se queda esperando un clic", () => {
+    const s = apply(createSession("pr"), { type: "place", point: point(10) }, CTX);
+    expect(s.result).toEqual({ kind: "interval", interval: "PR", ms: null, beat: null });
+  });
+
+  it("elegir latido es un cambio frío, y limpiar lo borra", () => {
+    const before = createSession("qrs");
+    const after = apply(before, { type: "place", point: point(1010) }, { ...CTX, beat: BEAT });
+    expect(isColdChange(before, after)).toBe(true);
+    expect(apply(after, { type: "clear" }, CTX).result).toBeNull();
+  });
+});

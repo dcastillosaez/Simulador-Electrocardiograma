@@ -80,12 +80,20 @@ export class SweepRebuilder {
     // El hueco de barrido por delante del cursor forma parte de la imagen: sin
     // reproducirlo, tras un redimensionado el trazo aparecería cerrado en
     // círculo y se perdería la referencia de dónde está escribiendo.
-    eraseBandAhead(
-      ctx,
-      ((cursor - window.startRingPos + capacity) % capacity) * pxPerSampleValue,
-      ERASE_BAND_MM * options.metrics.viewportScalePxPerMm,
-      sweepWidthPx,
-      heightPx
-    );
+    const cursorPx = ((cursor - window.startRingPos + capacity) % capacity) * pxPerSampleValue;
+    const bandPx = ERASE_BAND_MM * options.metrics.viewportScalePxPerMm;
+    if (window.visibleSamples >= capacity) {
+      eraseBandAhead(ctx, cursorPx, bandPx, sweepWidthPx, heightPx);
+      return;
+    }
+    // Con zoom la ventana es un trozo del anillo y el cursor puede quedar
+    // fuera. La banda no da la vuelta a la ventana, sino al anillo: dársela a
+    // la ventana borraba medio trazado que no tenía nada que ver con ella.
+    const ringPx = capacity * pxPerSampleValue;
+    for (const left of [cursorPx, cursorPx - ringPx]) {
+      const from = Math.max(0, left);
+      const to = Math.min(sweepWidthPx, left + bandPx);
+      if (to > from) ctx.clearRect(from, 0, to - from, heightPx);
+    }
   }
 }

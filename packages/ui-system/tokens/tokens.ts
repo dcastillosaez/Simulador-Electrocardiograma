@@ -35,6 +35,11 @@ export const palette = {
   paperGridBright: "#E08080",
   paperInk: "#000000",
 
+  // Lo que se escribe encima del trazado. Fríos los dos porque la rejilla es
+  // roja y el trazo verde o negro: es el único tono que no es de nadie.
+  markSky: "#7CC7FF",
+  markBlue: "#16418A",
+
   // Zonas del eje eléctrico: verde tenue en normal, azul en desviación
   // izquierda, ámbar en derecha, rojo oscuro en eje extremo.
   axisNormal: "#2E7D5B",

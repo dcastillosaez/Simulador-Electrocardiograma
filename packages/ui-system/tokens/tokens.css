@@ -34,6 +34,7 @@
   --ecg-trace: #37FF90;
   --ecg-calibration: #B6BDC8;
   --ecg-cursor: #37FF90;
+  --ecg-annotation: #7CC7FF;
   --panel-background: #181B20;
   --panel-border: #2E3440;
   --panel-hover: #2E3440;
@@ -57,6 +58,7 @@
   --ecg-trace: #000000;
   --ecg-calibration: #2E3440;
   --ecg-cursor: #E08080;
+  --ecg-annotation: #16418A;
   --panel-background: #FFFFFF;
   --panel-border: #F4C6C6;
   --panel-hover: #F4C6C6;

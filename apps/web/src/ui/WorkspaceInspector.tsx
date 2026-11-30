@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Inspector, Metric, MetricGrid, Panel, Section, SectionTitle } from "@ui-system";
 import { zoneFor, ZONE_LABEL } from "./AxisControl/axis-zones";
-import { MeasurePanel } from "./MeasurePanel";
+import { BeatInspector, type BeatInspectorProps } from "./BeatInspector";
+import { MeasurePanel, type AnnotationControls } from "./MeasurePanel";
 import type { MeasurementSession } from "../measure/session";
 import type { SnapMode } from "../measure/snap";
 import type { ToolId } from "../measure/tools";
@@ -94,6 +95,9 @@ export interface WorkspaceInspectorProps {
    * anillo que en marcha se está sobrescribiendo, así que no hay nada que
    * mostrar. */
   measureSession: MeasurementSession | null;
+  annotations: AnnotationControls;
+  /** El latido elegido y cómo pasar a otro. Solo congelado. */
+  beatStep: BeatInspectorProps | null;
   onToolChange: (tool: ToolId) => void;
   onSnapChange: (mode: SnapMode) => void;
   /** Vuelve a conectar y arranca el ritmo que había. Sin él (no hay ritmo
@@ -133,6 +137,8 @@ export function WorkspaceInspector({
   measurements,
   physiology,
   measureSession,
+  annotations,
+  beatStep,
   onToolChange,
   onSnapChange,
   onReconnect,
@@ -269,9 +275,15 @@ export function WorkspaceInspector({
           <Section title="Medición">
             <MeasurePanel
               session={measureSession}
+              annotations={annotations}
               onToolChange={onToolChange}
               onSnapChange={onSnapChange}
             />
+          </Section>
+        )}
+        {beatStep && (
+          <Section title="Este latido">
+            <BeatInspector {...beatStep} />
           </Section>
         )}
         {/* La ficha entra solo con algo elegido y pide su alto natural, como
@@ -288,7 +300,7 @@ export function WorkspaceInspector({
           </Section>
         )}
         {ladder && <Section title="Secuencia eléctrica">{ladder}</Section>}
-        <Section title={isReviewing ? "Ritmo (medidas del momento de congelar)" : "Ritmo"}>
+        <Section title={isReviewing ? "Ritmo (media de 10 s al congelar)" : "Ritmo"}>
           {/* Fuera de la rejilla, y no como su primera casilla: el nombre del
               ritmo no es una medida —no se mide sobre la señal, es la etiqueta
               de lo que se pidió— y en media columna se partía en tres líneas,

@@ -12,6 +12,7 @@ export const darkTheme: Theme = {
     trace: palette.phosphorGreen,
     calibration: palette.ink300,
     cursor: palette.phosphorGreen,
+    annotation: palette.markSky,
   },
   panel: {
     background: palette.ink850,

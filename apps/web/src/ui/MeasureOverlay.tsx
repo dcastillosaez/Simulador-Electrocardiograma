@@ -2,6 +2,10 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 
 import type { EcgTheme } from "@ui-system/themes/types";
 import { COLUMN_GAP_PX, STRIP_GAP_PX } from "../render/layout-engine";
 import { pxPerSample, type StripLayout, type TraceView } from "../render/measure-geometry";
+import type { AnnotationTimeline } from "../cardiac/annotation-timeline";
+import type { AnnotationSettings } from "../render/annotation-layer";
+import type { BeatAnnotationPayload } from "../types/ws-messages";
+import { beatStepOf } from "./BeatInspector";
 import { drawOverlay } from "../render/overlay-layer";
 import type { MeasurementSession } from "../measure/session";
 import type { SnapMode } from "../measure/snap";
@@ -26,6 +30,14 @@ export interface MeasureOverlayProps {
   theme: EcgTheme;
   view: TraceView;
   magnifier: boolean;
+  /** Anotaciones del motor, o `null` si están apagadas. Estable entre renders:
+   * cambiarlo repinta. */
+  annotations?: AnnotationSettings | null;
+  /** Las anotaciones, se vean o no: las herramientas miden con ellas. */
+  beats?: AnnotationTimeline;
+  selectedBeat?: BeatAnnotationPayload | null;
+  /** Re Pág y Av Pág sobre el trazado. */
+  onStepBeat?: (direction: 1 | -1) => void;
   getSource: () => MeasureSource | null;
   onResultChange: (session: MeasurementSession) => void;
   /** Desplaza la ventana visible. En muestras, no en píxeles: el consumidor no
@@ -44,6 +56,8 @@ export interface MeasureOverlayProps {
 export interface MeasureOverlayHandle {
   setTool: (tool: ToolId) => void;
   setSnapMode: (mode: SnapMode) => void;
+  /** Lleva al latido elegido el intervalo que se esté midiendo, si lo hay. */
+  measureBeat: (beat: BeatAnnotationPayload) => void;
   /** El canvas de medición, para componer la exportación. `null` mientras no
    * está congelado: el componente entero no se monta. */
   getCanvas: () => HTMLCanvasElement | null;
@@ -59,6 +73,10 @@ export const MeasureOverlay = forwardRef<MeasureOverlayHandle, MeasureOverlayPro
       theme,
       view,
       magnifier,
+      annotations = null,
+      beats,
+      selectedBeat = null,
+      onStepBeat,
       getSource,
       onResultChange,
       onPan,
@@ -73,20 +91,30 @@ export const MeasureOverlay = forwardRef<MeasureOverlayHandle, MeasureOverlayPro
      * con el puntero, así que la distancia contra la posición final siempre
      * acaba por debajo del umbral. */
     const draggedRef = useRef(false);
-    const { sessionRef, dirtyRef, pointAt, dispatch, moveCursorBySamples, setTool, setSnapMode } =
-      useMeasure({
-        layout,
-        sampleRateHz,
-        paperSpeedMmS,
-        view,
-        getSource,
-        onResultChange,
-      });
+    const {
+      sessionRef,
+      dirtyRef,
+      pointAt,
+      dispatch,
+      moveCursorBySamples,
+      placeCursor,
+      measureBeat,
+      setTool,
+      setSnapMode,
+    } = useMeasure({
+      layout,
+      sampleRateHz,
+      paperSpeedMmS,
+      view,
+      getSource,
+      beats,
+      onResultChange,
+    });
 
     useImperativeHandle(
       handleRef,
-      () => ({ setTool, setSnapMode, getCanvas: () => canvasRef.current }),
-      [setTool, setSnapMode]
+      () => ({ setTool, setSnapMode, measureBeat, getCanvas: () => canvasRef.current }),
+      [setTool, setSnapMode, measureBeat]
     );
 
     const columns = layout.leadColumns.length;
@@ -98,6 +126,9 @@ export const MeasureOverlay = forwardRef<MeasureOverlayHandle, MeasureOverlayPro
     // nada que hacer—. Solo pinta cuando algo ha cambiado.
     useEffect(() => {
       if (!active) return;
+      // Este efecto se rehace cuando cambia algo de lo que se pinta —tema,
+      // ventana, anotaciones—, y entonces lo que hay en el canvas ya no vale.
+      dirtyRef.current = true;
       let frameId: number;
       const tick = () => {
         const canvas = canvasRef.current;
@@ -115,19 +146,38 @@ export const MeasureOverlay = forwardRef<MeasureOverlayHandle, MeasureOverlayPro
             sweeps: source.sweeps,
             theme,
             magnifier,
+            indexRing: source.indexRing,
+            annotations,
+            selectedBeat,
           });
         }
         frameId = requestAnimationFrame(tick);
       };
       frameId = requestAnimationFrame(tick);
       return () => cancelAnimationFrame(frameId);
-    }, [active, layout, view, sampleRateHz, theme, magnifier, getSource, dirtyRef, sessionRef]);
+    }, [
+      active,
+      layout,
+      view,
+      sampleRateHz,
+      theme,
+      magnifier,
+      annotations,
+      selectedBeat,
+      getSource,
+      dirtyRef,
+      sessionRef,
+    ]);
 
     // Al desactivarse se limpia: las marcas describen un anillo que se va a
     // sobrescribir, y conservar los números sería conservar una referencia a un
     // trazado que ya no está.
     useEffect(() => {
-      if (!active) dispatch({ type: "clear" });
+      if (active) return;
+      dispatch({ type: "clear" });
+      // El cursor también: el canvas se va sin `pointerleave`, y al volver a
+      // congelar señalaría un instante del trazado anterior.
+      dispatch({ type: "hover", point: null });
     }, [active, dispatch]);
 
     const localPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -193,6 +243,12 @@ export const MeasureOverlay = forwardRef<MeasureOverlayHandle, MeasureOverlayPro
         // Shift. Es la unidad con la que se lee un ECG.
         const samplesPerMm = sampleRateHz / paperSpeedMmS;
         const step = event.shiftKey ? Math.round(samplesPerMm) : 1;
+        const beatStep = beatStepOf(event.key);
+        if (beatStep !== null && onStepBeat) {
+          event.preventDefault();
+          onStepBeat(beatStep);
+          return;
+        }
         switch (event.key) {
           case "ArrowRight":
             event.preventDefault();
@@ -202,20 +258,17 @@ export const MeasureOverlay = forwardRef<MeasureOverlayHandle, MeasureOverlayPro
             event.preventDefault();
             moveCursorBySamples(-step);
             break;
-          case "Enter": {
+          case "Enter":
             event.preventDefault();
-            const point = sessionRef.current.hover;
-            if (point) dispatch({ type: "place", point });
-            else moveCursorBySamples(0);
+            placeCursor();
             break;
-          }
           case "Escape":
             event.preventDefault();
             dispatch({ type: "clear" });
             break;
         }
       },
-      [dispatch, moveCursorBySamples, paperSpeedMmS, sampleRateHz, sessionRef]
+      [dispatch, moveCursorBySamples, onStepBeat, placeCursor, paperSpeedMmS, sampleRateHz]
     );
 
     if (!active) return null;
