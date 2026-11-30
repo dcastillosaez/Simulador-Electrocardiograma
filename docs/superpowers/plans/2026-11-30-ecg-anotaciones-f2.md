@@ -9,7 +9,7 @@ por latido e inspector de ese latido.
 llegó después y cambia parte del terreno; las diferencias están en «Qué cambia
 respecto al contrato».
 
-**Estado.** Tareas 0 a 4 implementadas el 30 de noviembre de 2026; el resto, sin
+**Estado.** Tareas 0 a 8 implementadas el 30 de noviembre de 2026; el resto, sin
 empezar. Redactado sobre `ffbffb4`.
 
 ## Lo primero: el PR no es el PR
@@ -233,64 +233,98 @@ pico real de la R en los frames codificados, con un error máximo de una muestra
 **Ficheros.** Crear `apps/web/src/cardiac/annotation-timeline.ts` y su test;
 modificar `useCardiacTimeline.ts` y `HeartModel.tsx`.
 
-- [ ] Patrón de `ElectricalTimeline`: `push` con época, descarte de huérfanos,
+- [x] Patrón de `ElectricalTimeline`: `push` con época, descarte de huérfanos,
       `prune`, `clear`. Consultas: por ventana, la más próxima y la anterior o
       siguiente.
-- [ ] La poda vive hoy solo en `HeartModel`. Se mueve a un sitio que corra aunque
+- [x] La poda vive hoy solo en `HeartModel`. Se mueve a un sitio que corra aunque
       la escena no esté montada, o una sesión sin corazón crecería sin límite.
-- [ ] Visible solo lo que termina antes de la última muestra del anillo.
+- [x] Visible solo lo que termina antes de la última muestra del anillo.
 
 **Cerrada cuando** ocho horas simuladas no acumulan anotaciones, con el corazón
 montado y sin él.
+
+**Resultado.** La poda vive en `useCardiacTimeline` y corre con los mensajes: lo que
+hace crecer una cola es lo que la acota. Toda consulta pide el instante de la última
+muestra y el latido aparece onda a onda, con cada intervalo cuando termina la última
+onda que lo delimita. Si la fuente se reconstruye, la época corta por los dos lados:
+se descarta la onda vieja que iba a terminar después y la nueva que habría empezado
+antes. La más próxima se mide contra la extensión del latido, no contra su R.
 
 ## Tarea 6 — Brackets y resaltado
 
 **Ficheros.** Crear `render/annotation-layer.ts` y su test; modificar
 `overlay-layer.ts`, `MeasureOverlay.tsx`, `ECGWorkspace.tsx` y el panel de medida.
 
-- [ ] Interruptor «Ver anotaciones», apagado al congelar y al cambiar de sesión.
-- [ ] Brackets PR, QRS y QT sobre la tira activa; banda de la onda elegida en todas.
-- [ ] Posición por `findNearestRingPos`. Si el inicio o el final cae en un hueco de
+- [x] Interruptor «Ver anotaciones», apagado al congelar y al cambiar de sesión.
+- [x] Brackets PR, QRS y QT sobre la tira activa; banda de la onda elegida en todas.
+- [x] Posición por `findNearestRingPos`. Si el inicio o el final cae en un hueco de
       red, la onda no se pinta: pegarla al borde sería medir el hueco.
-- [ ] Correcto a 25, 50 y 100 mm/s y con el anillo dado la vuelta. Un bracket que
+- [x] Correcto a 25, 50 y 100 mm/s y con el anillo dado la vuelta. Un bracket que
       cruza el cursor de escritura se corta, no atraviesa la tira.
-- [ ] Contraste suficiente en los dos temas y nunca color como única señal.
-- [ ] La exportación los incluye si están visibles.
+- [x] Contraste suficiente en los dos temas y nunca color como única señal.
+- [x] La exportación los incluye si están visibles.
 
 **Cerrada cuando** los bordes caen en la muestra correcta en los tres zooms y el
 canvas solo se redibuja al cambiar algo.
+
+**Resultado.** Tres filas fijas al pie de la tira activa (la del cursor, la de la
+última marca o la II) y rótulo siempre con nombre: un número suelto no es una
+lectura. El latido bajo el cursor se rotula entero aunque no quepa. La banda marca la
+onda elegida en todos los latidos a la vista. Tampoco se pinta la onda que tiene el
+hueco en medio: en el anillo sus dos mitades están pegadas y mediría menos de lo que
+dura. Color propio (`ecg.annotation`), porque en papel el cursor es del tono de la
+rejilla; un test fija el contraste. En la aplicación, la R cae a una muestra como
+mucho del pico real y solo faltan los latidos con un hueco de verdad.
 
 ## Tarea 7 — Herramientas y snap
 
 **Ficheros.** `measure/tools.ts`, `session.ts`, `snap.ts`, `formulas.ts` y tests.
 
-- [ ] Herramientas PR, QRS y QT con cero marcas: leen la anotación más próxima al
+- [x] Herramientas PR, QRS y QT con cero marcas: leen la anotación más próxima al
       cursor. `compute` recibe hoy solo marcas y contexto: la anotación entra por el
       contexto, para no abrir otro camino.
-- [ ] El clic elige latido; `place` no puede añadir marcas cuando `markerCount` es 0.
-- [ ] Pico R: `t_s` de la anotación ventricular más próxima, dentro de ±150 ms. Se
+- [x] El clic elige latido; `place` no puede añadir marcas cuando `markerCount` es 0.
+- [x] Pico R: `t_s` de la anotación ventricular más próxima, dentro de ±150 ms. Se
       borra la heurística y su umbral. Sin anotación no engancha y lo dice, como hoy.
-- [ ] El voltaje sigue saliendo de la tira.
+- [x] El voltaje sigue saliendo de la tira.
 
 **Cerrada cuando** el RR de dos latidos es el de la anotación, con un error máximo
 de una muestra, y en FV no engancha.
+
+**Resultado.** El «como hoy» no era cierto: `snap` devolvía `snapped`, pero la interfaz
+lo descartaba. Ahora lo dicen el rótulo del cursor y el panel. El pico R se busca por
+la R y los intervalos por la extensión del latido, que es lo que se tiene debajo. Con
+el teclado, Enter engancha también: antes medir un RR obligaba a acertar la muestra.
+Una R en un hueco de red no engancha en la muestra vecina. El intervalo medido se
+dibuja aunque las anotaciones estén apagadas. En la aplicación, el RR dio 800 ms
+frente a 800,4 del motor.
 
 ## Tarea 8 — Inspector y paso por latido
 
 **Ficheros.** Crear `ui/BeatInspector.tsx` y su test; modificar
 `WorkspaceInspector.tsx` y `ECGWorkspace.tsx`.
 
-- [ ] Ficha del latido con sus intervalos y `—` donde hay `null`, rotulada «este
+- [x] Ficha del latido con sus intervalos y `—` donde hay `null`, rotulada «este
       latido» frente a «media de 10 s».
-- [ ] Anterior y siguiente, con botón y teclado. No usan las flechas del overlay,
+- [x] Anterior y siguiente, con botón y teclado. No usan las flechas del overlay,
       que ya mueven el cursor por muestras. Recorren también las P bloqueadas.
-- [ ] Si el latido sale de la ventana con zoom, la ventana lo sigue. Con el repaso
+- [x] Si el latido sale de la ventana con zoom, la ventana lo sigue. Con el repaso
       abierto, elegir un latido lleva el cursor a su `t_s`.
-- [ ] Mismo texto en el canvas y en el DOM; respeta el alto de la columna del
+- [x] Mismo texto en el canvas y en el DOM; respeta el alto de la columna del
       inspector.
 
 **Cerrada cuando** se recorre un Mobitz I completo con el teclado y un lector de
 pantalla.
+
+**Resultado.** Re Pág y Av Pág, en la ficha y sobre el trazado. Se recorren los
+latidos con su instante en el papel, P bloqueadas incluidas; la consulta «anterior o
+siguiente» de la tarea 5 sobraba y se quitó. Los textos salen de
+`measure/beat-text.ts`, que usan el canvas y la ficha, y una sola región viva anuncia
+cada paso. Midiendo un intervalo, el paso lleva también la medida. Apareció un fallo
+anterior: con zoom y el cursor de escritura fuera de la ventana, el repintado borraba
+buena parte del trazado; corregido en `sweep-rebuilder.ts`. En la aplicación se recorrió un
+Mobitz I (160, 210, 260, P sola) y se vio a 100 mm/s. Falta oírlo con un lector de
+pantalla de verdad: lo comprobado es el texto que se anuncia.
 
 ## Tarea 9 — Cierre
 

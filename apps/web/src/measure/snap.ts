@@ -1,16 +1,14 @@
 import type { LayoutMetrics } from "../render/layout-engine";
 import type { TraceView } from "../render/measure-geometry";
+import type { AnnotationTimeline } from "../cardiac/annotation-timeline";
+import type { SampleIndexRing } from "../render/sample-index";
 import type { SweepBuffer } from "../render/sweep-buffer";
 
 export type SnapMode = "signal" | "grid" | "rpeak";
 
-/** Media ventana de búsqueda del pico R, en segundos. 150 ms a cada lado cubre
+/** A qué distancia de una R se engancha, en segundos. 150 ms a cada lado cubre
  * el QRS más ancho sin llegar a la T del latido anterior. */
 export const RPEAK_WINDOW_S = 0.15;
-
-/** Amplitud mínima para considerar que hay una R. Por debajo no se engancha:
- * es preferible no enganchar a enganchar en un artefacto. */
-export const RPEAK_MIN_MV = 0.25;
 
 export interface SnapInput {
   rawRingPos: number;
@@ -23,6 +21,9 @@ export interface SnapContext {
   metrics: LayoutMetrics;
   view: TraceView;
   capacity: number;
+  indexRing: SampleIndexRing;
+  /** Las anotaciones del motor. Sin ellas no hay pico R al que enganchar. */
+  annotations?: AnnotationTimeline;
 }
 
 export interface SnapResult {
@@ -36,10 +37,8 @@ export interface SnapResult {
 
 /** Dónde cae realmente la marca.
  *
- * El modo `rpeak` de esta fase es una AYUDA A LA INTERACCIÓN, no una detección
- * de QRS: busca el máximo en valor absoluto de una ventana. En la fase F2 pasa
- * a usar el fiducial que publica el motor y deja de ser una heurística; la
- * interfaz no cambia, cambia de dónde sale el número. */
+ * El modo `rpeak` engancha en la R que publica el motor. No se busca ningún
+ * pico en la señal: en una FV hay picos de sobra y ninguna R. */
 export function snap(input: SnapInput, mode: SnapMode, ctx: SnapContext): SnapResult {
   switch (mode) {
     case "grid":
@@ -72,29 +71,26 @@ function snapToGrid(input: SnapInput, ctx: SnapContext): SnapResult {
 }
 
 function snapToRPeak(input: SnapInput, ctx: SnapContext): SnapResult {
-  const halfWindow = Math.round(RPEAK_WINDOW_S * ctx.sampleRateHz);
-  const threshold = RPEAK_MIN_MV / 1000;
+  const newest = ctx.indexRing.newestSampleIndex;
+  const sampleIndex = ctx.indexRing.at(input.rawRingPos);
+  const beat =
+    newest === null
+      ? null
+      : (ctx.annotations?.nearestR(
+          sampleIndex / ctx.sampleRateHz,
+          newest / ctx.sampleRateHz
+        ) ?? null);
 
-  let bestPos = -1;
-  let bestAbs = 0;
-  for (let offset = -halfWindow; offset <= halfWindow; offset++) {
-    const pos = wrap(input.rawRingPos + offset, ctx.capacity);
-    const abs = Math.abs(ctx.sweep.at(pos));
-    if (abs > bestAbs) {
-      bestAbs = abs;
-      bestPos = pos;
-    }
-  }
-
-  const isLocalMax =
-    bestPos >= 0 &&
-    bestAbs >= Math.abs(ctx.sweep.at(wrap(bestPos - 1, ctx.capacity))) &&
-    bestAbs >= Math.abs(ctx.sweep.at(wrap(bestPos + 1, ctx.capacity)));
-
-  if (bestAbs < threshold || !isLocalMax) {
-    return snapToSignal(input.rawRingPos, ctx, false);
-  }
-  return snapToSignal(bestPos, ctx, true);
+  const windowSamples = RPEAK_WINDOW_S * ctx.sampleRateHz;
+  const ringPos =
+    beat !== null && Math.abs(beat.sample_index - sampleIndex) <= windowSamples
+      ? // Exacta: si la R cayó en un hueco de red, la muestra de al lado no lo es.
+        ctx.indexRing.findRingPos(beat.sample_index)
+      : null;
+  // El instante lo pone el motor; el voltaje, la tira sobre la que se mide.
+  return ringPos === null
+    ? snapToSignal(input.rawRingPos, ctx, false)
+    : snapToSignal(ringPos, ctx, true);
 }
 
 /** La velocidad vigente, recuperada de las métricas: `pixelsPerSecond` son

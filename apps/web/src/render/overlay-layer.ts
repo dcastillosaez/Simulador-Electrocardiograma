@@ -2,9 +2,18 @@ import type { EcgTheme } from "@ui-system/themes/types";
 import { formatMv, formatSeconds } from "../measure/formulas";
 import type { MeasurementSession } from "../measure/session";
 import type { MeasurePoint } from "../measure/tools";
+import type { BeatAnnotationPayload } from "../types/ws-messages";
+import {
+  activeLeadOf,
+  drawAnnotations,
+  drawMeasuredInterval,
+  drawSelectedBeat,
+  type AnnotationSettings,
+} from "./annotation-layer";
 import { voltageToPx } from "./grid-layer";
 import type { LeadName } from "./layout";
 import { COLUMN_GAP_PX, STRIP_GAP_PX } from "./layout-engine";
+import type { SampleIndexRing } from "./sample-index";
 import type { SweepBuffer } from "./sweep-buffer";
 import {
   pxPerSample,
@@ -74,14 +83,21 @@ export interface OverlayFrame {
   sweeps: ReadonlyMap<LeadName, SweepBuffer>;
   theme: EcgTheme;
   magnifier: boolean;
+  /** Qué muestra hay en cada posición. Sin él no se puede situar una
+   * anotación. */
+  indexRing?: SampleIndexRing;
+  /** Anotaciones del motor, o `null` si están apagadas. */
+  annotations?: AnnotationSettings | null;
+  /** El latido elegido, se vean o no las anotaciones. */
+  selectedBeat?: BeatAnnotationPayload | null;
 }
 
 /** Pinta cursor, marcas y rótulos sobre TODA la rejilla de tiras.
  *
  * Un solo canvas y no uno por derivación: la línea de tiempo cruza las doce, y
  * con doce canvas habría que coordinar doce dibujos para pintar una línea.
- * Aquí vivirán también los brackets, las anotaciones y el resaltado de ondas de
- * la fase F2, compartiendo este mismo sistema de coordenadas. */
+ * Los brackets y el resaltado de ondas comparten este mismo sistema de
+ * coordenadas (`annotation-layer.ts`). */
 export function drawOverlay(ctx: CanvasRenderingContext2D, frame: OverlayFrame): void {
   const { metrics } = frame.layout;
   const columns = frame.layout.leadColumns.length;
@@ -94,6 +110,52 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, frame: OverlayFrame):
   const pps = pxPerSample(metrics, frame.sampleRateHz);
 
   drawUnwrittenRegion(ctx, frame, pps, heightPx);
+
+  // Debajo de las marcas y del cursor: lo que el usuario está haciendo manda
+  // sobre lo que el motor ya ha dicho.
+  if (frame.annotations && frame.indexRing) {
+    drawAnnotations(ctx, {
+      ...frame.annotations,
+      layout: frame.layout,
+      view: frame.view,
+      sampleRateHz: frame.sampleRateHz,
+      indexRing: frame.indexRing,
+      theme: frame.theme,
+      activeLead: activeLeadOf(frame.session.hover, frame.session.anchor, frame.layout),
+      focusTimeS: frame.session.hover?.timestampS ?? null,
+      selectedBeat: frame.selectedBeat,
+    });
+  }
+
+  const { result, anchor } = frame.session;
+  if (result?.kind === "interval" && result.beat && anchor && frame.indexRing) {
+    drawMeasuredInterval(ctx, result.beat, result.interval, {
+      layout: frame.layout,
+      view: frame.view,
+      sampleRateHz: frame.sampleRateHz,
+      indexRing: frame.indexRing,
+      theme: frame.theme,
+      activeLead: anchor.lead,
+    });
+  }
+
+  if (frame.selectedBeat && frame.indexRing) {
+    drawSelectedBeat(
+      ctx,
+      frame.selectedBeat,
+      {
+        layout: frame.layout,
+        view: frame.view,
+        sampleRateHz: frame.sampleRateHz,
+        indexRing: frame.indexRing,
+        theme: frame.theme,
+        // Primero donde se eligió: la ficha no se va de tira por pasar el ratón.
+        activeLead: activeLeadOf(anchor, frame.session.hover, frame.layout),
+      },
+      // Con todas a la vista ya están dibujados, y midiendo uno sobran los otros.
+      !frame.annotations && result?.kind !== "interval"
+    );
+  }
 
   for (const marker of frame.session.markers) {
     drawTimeLine(ctx, marker.ringPos, frame, pps, heightPx, false);
@@ -432,6 +494,7 @@ function drawCursorLabel(
     point.lead,
     formatSeconds(point.timestampS),
     formatMv(point.voltageV * 1000),
+    ...(point.snapMissed ? ["sin R cerca"] : []),
   ];
   lines.forEach((line, index) => {
     ctx.fillText(line, textX, position.top + 2 + index * LABEL_LINE_HEIGHT_PX);

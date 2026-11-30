@@ -160,7 +160,7 @@ describe("retención acotada", () => {
     let maxSizes = [0, 0, 0, 0];
     const hours = 8 * 3600;
     // Se simula a saltos de un latido; la poda corre cada dos segundos como
-    // en `HeartModel` (cada 120 fotogramas).
+    // en `useCardiacTimeline`.
     let nextPrune = 2;
     for (let i = 0, t = 0; t < hours; i += 1, t += rr) {
       electrical.push([impulse(i, t)], 0);

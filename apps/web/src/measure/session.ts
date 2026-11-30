@@ -55,6 +55,11 @@ export function apply(
 
     case "place": {
       const tool = TOOLS[session.tool];
+      // Sin marcas, el clic elige latido: el punto queda como referencia de
+      // dónde se eligió y el resultado sale de la anotación del contexto.
+      if (tool.markerCount === 0) {
+        return withResult({ ...session, markers: [], anchor: event.point }, ctx);
+      }
       // Completar la cuenta y volver a pulsar empieza una medida nueva. La
       // alternativa —ignorar el clic— deja al usuario sin forma de medir otra
       // cosa sin buscar antes el botón de limpiar.

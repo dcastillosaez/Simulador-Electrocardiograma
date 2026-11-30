@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { activeLeadOf } from "../../render/annotation-layer";
 import {
   hitTest,
   pxPerSample,
@@ -14,8 +15,10 @@ import {
   type MeasurementSession,
   type SessionEvent,
 } from "../../measure/session";
-import { snap, type SnapMode } from "../../measure/snap";
-import type { MeasurePoint, ToolId } from "../../measure/tools";
+import type { AnnotationTimeline } from "../../cardiac/annotation-timeline";
+import { snap, type SnapMode, type SnapResult } from "../../measure/snap";
+import { TOOLS, type MeasurePoint, type ToolId } from "../../measure/tools";
+import type { BeatAnnotationPayload } from "../../types/ws-messages";
 import type { MeasureSource } from "./useSweepRenderer";
 
 export interface UseMeasureParams {
@@ -24,6 +27,8 @@ export interface UseMeasureParams {
   paperSpeedMmS: number;
   view: TraceView;
   getSource: () => MeasureSource | null;
+  /** Las anotaciones del motor: de ellas salen los intervalos y el pico R. */
+  beats?: AnnotationTimeline;
   onResultChange: (session: MeasurementSession) => void;
 }
 
@@ -34,8 +39,12 @@ export interface UseMeasureResult {
   cold: MeasurementSession;
   dirtyRef: React.MutableRefObject<boolean>;
   pointAt: (xPx: number, yPx: number) => MeasurePoint | null;
-  dispatch: (event: SessionEvent) => void;
+  dispatch: (event: SessionEvent, chosen?: BeatAnnotationPayload) => void;
   moveCursorBySamples: (delta: number) => void;
+  /** Coloca el punto del cursor del teclado, que se mueve sin enganche. */
+  placeCursor: () => void;
+  /** Con una herramienta de intervalo, la lee en este latido. */
+  measureBeat: (beat: BeatAnnotationPayload) => void;
   setTool: (tool: ToolId) => void;
   setSnapMode: (mode: SnapMode) => void;
 }
@@ -52,6 +61,7 @@ export function useMeasure({
   paperSpeedMmS,
   view,
   getSource,
+  beats,
   onResultChange,
 }: UseMeasureParams): UseMeasureResult {
   const sessionRef = useRef<MeasurementSession>(createSession("caliper"));
@@ -65,9 +75,17 @@ export function useMeasure({
   };
 
   const dispatch = useCallback(
-    (event: SessionEvent) => {
+    (event: SessionEvent, chosen?: BeatAnnotationPayload) => {
       const before = sessionRef.current;
-      const after = apply(before, event, measureCtx);
+      // El latido se busca solo al elegir, que es cuando hace falta: en el
+      // movimiento del puntero sería trabajo tirado sesenta veces por segundo.
+      const newest = getSource()?.indexRing.newestSampleIndex ?? null;
+      const beat =
+        chosen ??
+        (event.type === "place" && beats && newest !== null
+          ? beats.nearest(event.point.timestampS, newest / sampleRateHz)
+          : null);
+      const after = apply(before, event, { ...measureCtx, beat });
       sessionRef.current = after;
       dirtyRef.current = true;
       if (isColdChange(before, after)) {
@@ -78,7 +96,14 @@ export function useMeasure({
     // `measureCtx` se reconstruye en cada render; sus tres campos son los que
     // importan y son primitivos.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sampleRateHz, paperSpeedMmS, layout.metrics.clinicalGainMmPerMv, onResultChange]
+    [
+      sampleRateHz,
+      paperSpeedMmS,
+      layout.metrics.clinicalGainMmPerMv,
+      onResultChange,
+      getSource,
+      beats,
+    ]
   );
 
   /** Traduce un punto del canvas a una muestra medida, con snap aplicado.
@@ -97,32 +122,28 @@ export function useMeasure({
       const rawRingPos = pxToRingPos(hit.xInStrip, view, pps, source.capacity);
       const rawVoltageV = pxToVoltage(hit.yInStrip, layout.metrics.stripHeightPx, layout.metrics);
 
+      // No se mide sobre la parte del anillo que nunca se ha escrito: ahí solo
+      // hay ceros de relleno, no señal. Se mira antes de enganchar, porque el
+      // índice de una posición sin escribir es un cero que parece un instante.
+      const written = source.indexRing.writtenCount;
+      const isUnwritten = (ringPos: number) =>
+        written < source.capacity && ringPos >= written;
+      if (isUnwritten(rawRingPos)) return null;
+
       const snapped = snap({ rawRingPos, rawVoltageV }, sessionRef.current.snapMode, {
         sweep,
         sampleRateHz,
         metrics: layout.metrics,
         view,
         capacity: source.capacity,
+        indexRing: source.indexRing,
+        annotations: beats,
       });
+      if (isUnwritten(snapped.ringPos)) return null;
 
-      // No se coloca una marca sobre la parte del anillo que nunca se ha
-      // escrito: ahí solo hay ceros de relleno, no señal.
-      const writtenCount = source.indexRing.writtenCount;
-      if (writtenCount < source.capacity && snapped.ringPos >= writtenCount) {
-        return null;
-      }
-
-      const sampleIndex = source.indexRing.at(snapped.ringPos);
-
-      return {
-        ringPos: snapped.ringPos,
-        sampleIndex,
-        timestampS: sampleIndex / sampleRateHz,
-        voltageV: snapped.voltageV,
-        lead: hit.lead,
-      };
+      return toPoint(source, snapped, hit.lead, sampleRateHz);
     },
-    [getSource, layout, sampleRateHz, view]
+    [getSource, layout, sampleRateHz, view, beats]
   );
 
   /** Mueve el cursor por teclado. Sin esto la herramienta solo existe para
@@ -160,6 +181,57 @@ export function useMeasure({
     [getSource, layout, sampleRateHz, view, paperSpeedMmS]
   );
 
+  const placeCursor = useCallback(() => {
+    const point = sessionRef.current.hover;
+    const source = getSource();
+    if (!point) {
+      moveCursorBySamples(0);
+      return;
+    }
+    const sweep = source?.sweeps.get(point.lead);
+    // Solo el pico R: es el único enganche que cambia de instante lo que se
+    // mide. Sin esto, medir un RR con el teclado obligaba a acertar la muestra.
+    if (!source || !sweep || sessionRef.current.snapMode !== "rpeak") {
+      dispatch({ type: "place", point });
+      return;
+    }
+    const snapped = snap({ rawRingPos: point.ringPos, rawVoltageV: point.voltageV }, "rpeak", {
+      sweep,
+      sampleRateHz,
+      metrics: layout.metrics,
+      view,
+      capacity: source.capacity,
+      indexRing: source.indexRing,
+      annotations: beats,
+    });
+    dispatch({ type: "place", point: toPoint(source, snapped, point.lead, sampleRateHz) });
+  }, [beats, dispatch, getSource, layout.metrics, moveCursorBySamples, sampleRateHz, view]);
+
+  const measureBeat = useCallback(
+    (beat: BeatAnnotationPayload) => {
+      const { tool, hover, anchor } = sessionRef.current;
+      const source = getSource();
+      if (TOOLS[tool].markerCount > 0 || !source) return;
+      const ringPos = source.indexRing.findRingPos(beat.sample_index);
+      if (ringPos === null) return;
+      const lead = activeLeadOf(anchor, hover, layout);
+      dispatch(
+        {
+          type: "place",
+          point: {
+            ringPos,
+            sampleIndex: beat.sample_index,
+            timestampS: beat.t_s,
+            voltageV: source.sweeps.get(lead)?.at(ringPos) ?? 0,
+            lead,
+          },
+        },
+        beat
+      );
+    },
+    [dispatch, getSource, layout]
+  );
+
   const setTool = useCallback((tool: ToolId) => dispatch({ type: "setTool", tool }), [dispatch]);
   const setSnapMode = useCallback(
     (snapMode: SnapMode) => dispatch({ type: "setSnap", snapMode }),
@@ -173,5 +245,33 @@ export function useMeasure({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout.metrics.stripWidthPx, layout.metrics.stripHeightPx, paperSpeedMmS]);
 
-  return { sessionRef, cold, dirtyRef, pointAt, dispatch, moveCursorBySamples, setTool, setSnapMode };
+  return {
+    sessionRef,
+    cold,
+    dirtyRef,
+    pointAt,
+    dispatch,
+    moveCursorBySamples,
+    placeCursor,
+    measureBeat,
+    setTool,
+    setSnapMode,
+  };
+}
+
+function toPoint(
+  source: MeasureSource,
+  snapped: SnapResult,
+  lead: MeasurePoint["lead"],
+  sampleRateHz: number
+): MeasurePoint {
+  const sampleIndex = source.indexRing.at(snapped.ringPos);
+  return {
+    ringPos: snapped.ringPos,
+    sampleIndex,
+    timestampS: sampleIndex / sampleRateHz,
+    voltageV: snapped.voltageV,
+    lead,
+    ...(snapped.snapped ? {} : { snapMissed: true as const }),
+  };
 }

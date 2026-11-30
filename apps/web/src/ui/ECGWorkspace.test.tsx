@@ -570,4 +570,55 @@ describe("ECGWorkspace", () => {
 
     expect(screen.getByText("25 mm/s")).toBeInTheDocument();
   });
+
+  it("las anotaciones se apagan al volver a congelar y con una sesión nueva", async () => {
+    stubRhythmFetch();
+    render(
+      <ECGWorkspace
+        wsUrl="ws://test"
+        apiBaseUrl="http://api.test"
+        webSocketFactory={() => fakeSocket as unknown as WebSocket}
+      />
+    );
+    await waitFor(() => screen.getByText("Sinusal normal"));
+    act(() => fakeSocket.dispatch("open", {}));
+    await userEvent.selectOptions(screen.getByLabelText("Seleccionar ritmo"), "sinus_normal");
+    act(() => {
+      fakeSocket.dispatch("message", {
+        data: JSON.stringify({
+          type: "started",
+          session_id: "11111111-1111-1111-1111-111111111111",
+          seed: 1,
+          sample_rate_hz: 500,
+          channels: 12,
+        }),
+      });
+    });
+
+    const toggle = () => screen.getByRole("button", { name: "Ver anotaciones" });
+    const freeze = () =>
+      userEvent.click(screen.getByRole("button", { name: /congelar|reanudar/i }));
+
+    await freeze();
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    await freeze();
+    await freeze();
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(toggle());
+    act(() => {
+      fakeSocket.dispatch("message", {
+        data: JSON.stringify({
+          type: "started",
+          session_id: "11111111-1111-1111-1111-111111111111",
+          seed: 1,
+          sample_rate_hz: 500,
+          channels: 12,
+        }),
+      });
+    });
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+  });
 });

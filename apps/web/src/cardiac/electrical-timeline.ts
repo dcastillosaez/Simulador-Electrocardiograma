@@ -151,7 +151,7 @@ export class ElectricalTimeline {
    *
    * En el directo `tS` va por detrás de la cabeza; en el repaso, la poda se
    * hace contra la cabeza del directo y no contra el cursor, que puede ir
-   * hacia atrás (ver `HeartModel`). */
+   * hacia atrás (ver `useCardiacTimeline`). */
   prune(tS: number): void {
     this.impulses = this.impulses.filter((impulse) => impulse.lastS >= tS);
     this.seen = new Set(this.impulses.map((impulse) => impulse.key));

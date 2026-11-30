@@ -29,6 +29,7 @@ const SENTINEL: EcgTheme = {
   trace: "#FF7F00",
   calibration: "#7F00FF",
   cursor: "#00FF7F",
+  annotation: "#7FFF00",
 };
 
 const SENTINEL_VALUES = new Set(Object.values(SENTINEL));

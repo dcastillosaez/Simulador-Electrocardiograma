@@ -1,0 +1,35 @@
+/* Interruptor neutro y no el `IconButton` de la cabecera: allí lo activo es
+   rojo porque avisa de que se graba o de que el trazado está parado, y ver las
+   anotaciones no es una alarma. */
+.toggle {
+  align-self: start;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-background);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+
+.toggle:hover {
+  background: var(--panel-hover);
+}
+
+.toggle[aria-pressed="true"] {
+  border-color: var(--text-muted);
+  background: var(--panel-hover);
+  color: var(--text-primary);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--inspector-ok);
+  outline-offset: 1px;
+}
+
+.caption {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}

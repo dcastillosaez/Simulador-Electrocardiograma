@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampStart, nextPaperSpeed, PAPER_SPEEDS_MM_S } from "./zoom";
+import { clampStart, followSpan, nextPaperSpeed, PAPER_SPEEDS_MM_S } from "./zoom";
 
 describe("nextPaperSpeed", () => {
   it("sube por los escalones de un electrocardiografo", () => {
@@ -42,5 +42,29 @@ describe("clampStart", () => {
 
   it("si lo escrito no llena la ventana, se empieza en el origen", () => {
     expect(clampStart(500, 1250, 5000, 800)).toBe(0);
+  });
+});
+
+describe("followSpan", () => {
+  const view = { startRingPos: 1000, visibleSamples: 2500 };
+
+  it("no se mueve si el tramo ya se ve entero", () => {
+    expect(followSpan(1200, 1500, view, 5000)).toBeNull();
+    expect(followSpan(1000, 3499, view, 5000)).toBeNull();
+  });
+
+  it("si se sale por un lado lo trae con margen a la izquierda", () => {
+    expect(followSpan(3400, 3700, view, 5000)).toBe(3150);
+    expect(followSpan(800, 1100, view, 5000)).toBe(550);
+  });
+
+  it("da la vuelta al anillo", () => {
+    expect(followSpan(100, 400, view, 5000)).toBe(4850);
+    const wrapped = { startRingPos: 4000, visibleSamples: 2500 };
+    expect(followSpan(4900, 200, wrapped, 5000)).toBeNull();
+  });
+
+  it("con el anillo entero a la vista no hay adónde ir", () => {
+    expect(followSpan(4900, 200, { startRingPos: 0, visibleSamples: 5000 }, 5000)).toBeNull();
   });
 });

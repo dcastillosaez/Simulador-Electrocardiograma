@@ -11,6 +11,9 @@ export interface EcgTheme {
   trace: string;
   calibration: string;
   cursor: string;
+  /** Brackets y resaltado de ondas. Aparte del cursor porque dicen cosas
+   * distintas: el cursor es del usuario y la anotación la pone el motor. */
+  annotation: string;
 }
 
 export interface Theme {

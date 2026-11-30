@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useCardiacTimeline } from "./useCardiacTimeline";
+import { PlaybackClock } from "../../cardiac/playback-clock";
 import { SessionRuntime } from "../../simulation-runtime/session-runtime";
 import type {
   CardiacEventsMessage,
@@ -12,6 +13,9 @@ function makeRuntime(): SessionRuntime {
   // superficie que el hook consume.
   return new SessionRuntime("ws://localhost:0", () => ({}) as WebSocket);
 }
+
+/** Sin cabeza de reproducción no se poda nada: aquí se prueba el reparto. */
+const CLOCK = new PlaybackClock({ playbackTimeS: null });
 
 const EVENTS: CardiacEventsMessage = {
   type: "cardiac_events",
@@ -55,7 +59,7 @@ describe("useCardiacTimeline", () => {
   it("empieza con la timeline vacía y sin estado", () => {
     const runtime = makeRuntime();
 
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
 
     expect(result.current.timeline.current.size).toBe(0);
     expect(result.current.valves.current.size).toBe(0);
@@ -64,7 +68,7 @@ describe("useCardiacTimeline", () => {
 
   it("encola los eventos que llegan", () => {
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
 
     act(() => runtime.emit("cardiacEvents", EVENTS));
 
@@ -75,7 +79,7 @@ describe("useCardiacTimeline", () => {
     // Contracciones y válvulas llegan juntas a propósito: si se pudieran
     // separar, el corazón latiría con las válvulas del latido anterior.
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
 
     act(() => runtime.emit("cardiacEvents", EVENTS));
 
@@ -86,7 +90,7 @@ describe("useCardiacTimeline", () => {
     // Una sesión guardada antes de que el servidor las publicara se
     // reproduce sin ellas, no revienta.
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
     const { valves: _, ...antiguo } = EVENTS;
 
     act(() => runtime.emit("cardiacEvents", antiguo as CardiacEventsMessage));
@@ -97,7 +101,7 @@ describe("useCardiacTimeline", () => {
 
   it("guarda el último estado recibido", () => {
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
 
     act(() => runtime.emit("heartState", STATE));
 
@@ -106,7 +110,7 @@ describe("useCardiacTimeline", () => {
 
   it("vacía la timeline al arrancar una sesión nueva", () => {
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
     act(() => runtime.emit("cardiacEvents", EVENTS));
 
     act(() =>
@@ -142,7 +146,7 @@ describe("useCardiacTimeline", () => {
 
   it("se desuscribe al desmontar", () => {
     const runtime = makeRuntime();
-    const { result, unmount } = renderHook(() => useCardiacTimeline(runtime));
+    const { result, unmount } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
     const timeline = result.current.timeline.current;
 
     unmount();
@@ -167,14 +171,14 @@ describe("useCardiacTimeline — electricidad", () => {
 
   it("encola los impulsos del mismo mensaje", () => {
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
     act(() => runtime.emit("cardiacEvents", WITH_ELECTRICAL));
     expect(result.current.electrical.current.size).toBe(1);
   });
 
   it("una sesión guardada sin electricidad se reproduce sin ella", () => {
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
     act(() => runtime.emit("cardiacEvents", EVENTS));
     expect(result.current.electrical.current.size).toBe(0);
     expect(result.current.timeline.current.size).toBe(1);
@@ -182,7 +186,7 @@ describe("useCardiacTimeline — electricidad", () => {
 
   it("un ritmo nuevo no deja ningún impulso del anterior", () => {
     const runtime = makeRuntime();
-    const { result } = renderHook(() => useCardiacTimeline(runtime));
+    const { result } = renderHook(() => useCardiacTimeline(runtime, CLOCK));
     act(() => runtime.emit("cardiacEvents", WITH_ELECTRICAL));
     act(() => runtime.emit("started", { type: "started" } as never));
     expect(result.current.electrical.current.size).toBe(0);

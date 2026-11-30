@@ -1,3 +1,5 @@
+import type { BeatAnnotationPayload } from "../types/ws-messages";
+
 /** Lo que hace falta saber de la pantalla para traducir una distancia a
  * unidades clínicas. La velocidad de papel es la VIGENTE, no la de referencia:
  * con el zoom a 50 mm/s el mismo intervalo ocupa el doble de cuadros, y decir
@@ -6,6 +8,9 @@ export interface MeasureContext {
   sampleRateHz: number;
   paperSpeedMmS: number;
   clinicalGainMmPerMv: number;
+  /** El latido anotado más próximo al punto que se acaba de elegir, o `null` si
+   * no hay ninguno. Lo leen las herramientas que no llevan marcas. */
+  beat?: BeatAnnotationPayload | null;
 }
 
 export interface CaliperReadout {
@@ -52,7 +57,7 @@ export function caliperReadout(
  * rótulo que se dibuja en el canvas y el panel del inspector que lee el lector
  * de pantalla. Si divergen, la interfaz y la accesibilidad dicen cosas
  * distintas sobre la misma medida. */
-const NO_VALUE = "—";
+export const NO_VALUE = "—";
 
 export function formatMs(ms: number): string {
   return `${Math.round(ms)} ms`;

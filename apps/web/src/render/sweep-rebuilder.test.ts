@@ -235,4 +235,44 @@ describe("repintado por ventana", () => {
     const primerPunto = (ctx.moveTo as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(primerPunto[0]).toBe(0);
   });
+
+  describe("la banda de barrido con zoom", () => {
+    const CAPACITY = 1000;
+    const PPS = METRICS.pixelsPerSecond / SAMPLE_RATE_HZ;
+    /** Anillo lleno con el cursor en `cursor`, y lo que se borra aparte del
+     * lienzo entero. */
+    function erased(cursor: number, startRingPos: number) {
+      const sweep = new SweepBuffer(CAPACITY);
+      sweep.push(new Float32Array(CAPACITY + cursor));
+      const ctx = makeCtx();
+      new SweepRebuilder().rebuild(ctx, sweep, SAMPLE_RATE_HZ, OPTIONS, HEIGHT_PX, {
+        startRingPos,
+        visibleSamples: 250,
+      });
+      const calls = (ctx.clearRect as ReturnType<typeof vi.fn>).mock.calls;
+      return calls.slice(1).map(([x, , width]) => [x, width]);
+    }
+    const BAND_PX = 2 * METRICS.viewportScalePxPerMm;
+
+    it("con el cursor fuera de la ventana no borra nada", () => {
+      expect(erased(900, 100)).toEqual([]);
+      expect(erased(50, 100)).toEqual([]);
+    });
+
+    it("con el cursor dentro borra solo su banda", () => {
+      const [[x, width]] = erased(200, 100);
+      expect(x).toBeCloseTo(100 * PPS);
+      expect(width).toBeCloseTo(BAND_PX);
+    });
+
+    it("se recorta en los bordes y da la vuelta al anillo, no a la ventana", () => {
+      const right = erased(345, 100);
+      expect(right).toHaveLength(1);
+      expect(right[0][0] + right[0][1]).toBeCloseTo(250 * PPS);
+      const left = erased(90, 100);
+      expect(left).toHaveLength(1);
+      expect(left[0][0]).toBe(0);
+      expect(left[0][1]).toBeCloseTo(BAND_PX - 10 * PPS);
+    });
+  });
 });

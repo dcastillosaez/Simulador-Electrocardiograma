@@ -28,6 +28,10 @@ import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceInspector } from "./WorkspaceInspector";
 import type { ConductionStructure } from "./Cardiac3D/ConductionSystem/conduction-structures";
 import { useCardiacTimeline } from "./Cardiac3D/useCardiacTimeline";
+import { extentOf } from "../cardiac/annotation-timeline";
+import { isSameBeat } from "../measure/beat-text";
+import { beatsOnPaper, type WaveName } from "../render/annotation-layer";
+import type { BeatAnnotationPayload } from "../types/ws-messages";
 import { PlaybackClock } from "../cardiac/playback-clock";
 import { ReviewCursor, type ReviewCursorHandle } from "./review/ReviewCursor";
 import { ReviewTransport } from "./review/ReviewTransport";
@@ -52,7 +56,7 @@ import {
   type Compression,
   type GainSetting,
 } from "../render/layout-engine";
-import { clampStart, nextPaperSpeed } from "../measure/zoom";
+import { clampStart, followSpan, nextPaperSpeed } from "../measure/zoom";
 import { CUSTOM_PATIENT_ID, type RhythmDetail } from "../types/rhythms";
 import { DEFAULT_PATIENT, type PatientPayload } from "../types/patients";
 import styles from "./ECGWorkspace.module.css";
@@ -155,6 +159,12 @@ export function ECGWorkspace({
   const [paperSpeedMmS, setPaperSpeedMmS] = useState<number>(REFERENCE_PAPER_SPEED_MM_S);
   const [viewStartRingPos, setViewStartRingPos] = useState(0);
   const [magnifier, setMagnifier] = useState(false);
+  // Apagadas al congelar y al cambiar de sesión: lo primero que hace quien
+  // congela es mirar el trazado, y enseñarle ya las ondas marcadas le quita
+  // el ejercicio de encontrarlas.
+  const [showAnnotations, setShowAnnotations] = useState(false);
+  const [highlight, setHighlight] = useState<WaveName | null>(null);
+  const [selectedBeat, setSelectedBeat] = useState<BeatAnnotationPayload | null>(null);
   // El paciente inventado vive aquí y no dentro del editor: es un parámetro
   // de la simulación como la frecuencia o el ruido, y al cambiar de ritmo y
   // volver tiene que seguir siendo el mismo paciente.
@@ -204,11 +214,11 @@ export function ECGWorkspace({
 
   const measureOverlayRef = useRef<MeasureOverlayHandle>(null);
 
+  const playbackClock = useMemo(() => new PlaybackClock(runtime.buffer), [runtime]);
   // Las líneas temporales del corazón viven aquí y no dentro de la escena: el
   // repaso las necesita para saltar de tramo en tramo y nombrar la fase, y
   // tienen que ser las mismas que dibuja el corazón.
-  const cardiac = useCardiacTimeline(runtime);
-  const playbackClock = useMemo(() => new PlaybackClock(runtime.buffer), [runtime]);
+  const cardiac = useCardiacTimeline(runtime, playbackClock);
   // Lo que se conserva por detrás de la cabeza del directo es lo que abarca
   // el papel: más allá el repaso no puede llegar.
   // Es la misma cuenta con la que `useSweepRenderer` dimensiona el anillo: el
@@ -234,6 +244,80 @@ export function ECGWorkspace({
     phaseLabel: reviewPhaseRef,
     slider: reviewSliderRef,
   });
+  const hideAnnotations = useCallback(() => {
+    setShowAnnotations(false);
+    setHighlight(null);
+  }, []);
+  const resetBeats = useCallback(() => {
+    hideAnnotations();
+    setSelectedBeat(null);
+  }, [hideAnnotations]);
+  useEffect(() => {
+    runtime.on("started", resetBeats);
+    return () => runtime.off("started", resetBeats);
+  }, [runtime, resetBeats]);
+  // Lo mismo que recrea los anillos: el latido elegido ya no está en el papel.
+  useEffect(
+    () => setSelectedBeat(null),
+    [leadColumns, metrics.stripWidthPx, metrics.viewportScalePxPerMm, sampleRateHz]
+  );
+
+  // Los dos memorizados: el overlay repinta cuando cambian, y el reloj de la
+  // barra de estado vuelve a renderizar el puesto cada segundo.
+  const stripLayout = useMemo(() => ({ leadColumns, metrics }), [leadColumns, metrics]);
+  const annotationSettings = useMemo(
+    () => (showAnnotations ? { timeline: cardiac.annotations.current, highlight } : null),
+    [showAnnotations, highlight, cardiac.annotations]
+  );
+  const listBeats = useCallback(() => {
+    const ring = getMeasureSource()?.indexRing;
+    return ring ? beatsOnPaper(cardiac.annotations.current, ring, sampleRateHz) : [];
+  }, [getMeasureSource, cardiac.annotations, sampleRateHz]);
+  const frozenBeats = isFrozen ? listBeats() : [];
+  const beatIndex = frozenBeats.findIndex((beat) => isSameBeat(beat, selectedBeat));
+
+  const viewRef = useRef(measureView);
+  viewRef.current = measureView;
+  const seekReview = review.seek;
+  /** Elige un latido: el cursor del repaso va a su instante, y la ventana lo
+   * sigue si con el zoom no se ve entero. */
+  const focusBeat = useCallback(
+    (beat: BeatAnnotationPayload) => {
+      setSelectedBeat(beat);
+      seekReview(beat.t_s);
+      const ring = getMeasureSource()?.indexRing;
+      if (!ring) return;
+      const [firstS, lastS] = extentOf(beat);
+      const first = ring.findNearestRingPos(Math.round(firstS * sampleRateHz));
+      const last = ring.findNearestRingPos(Math.round(lastS * sampleRateHz));
+      if (first === null || last === null) return;
+      const start = followSpan(first, last, viewRef.current, ring.capacity);
+      if (start !== null) setViewStartRingPos(start);
+    },
+    [getMeasureSource, sampleRateHz, seekReview]
+  );
+  const stepBeat = (direction: 1 | -1) => {
+    const beats = listBeats();
+    // Sin latido elegido se empieza por el extremo del que se viene: hacia
+    // atrás por el último, que es donde se congeló.
+    const from =
+      beatIndex >= 0 ? beatIndex + direction : direction > 0 ? 0 : beats.length - 1;
+    const beat = beats[from];
+    if (!beat) return;
+    focusBeat(beat);
+    measureOverlayRef.current?.measureBeat(beat);
+  };
+  // Estable: el overlay limpia la sesión cuando cambia, y con otra función en
+  // cada renderizado se llamarían el uno al otro sin fin.
+  const handleMeasure = useCallback(
+    (session: MeasurementSession) => {
+      setMeasureSession(session);
+      if (session.result?.kind === "interval" && session.result.beat) {
+        focusBeat(session.result.beat);
+      }
+    },
+    [focusBeat]
+  );
   /** El puesto entero, que es la unidad que se exporta como imagen. */
   const shellRef = useRef<HTMLDivElement>(null);
   const [measureSession, setMeasureSession] = useState<MeasurementSession | null>(null);
@@ -291,6 +375,7 @@ export function ECGWorkspace({
     store.connectionState === "running" || store.connectionState === "paused";
 
   const toggleFreeze = () => {
+    resetBeats();
     if (isFrozen) {
       setIsFrozen(false);
       // El zoom no sobrevive al descongelado: en marcha la ventana visible es
@@ -553,14 +638,18 @@ export function ECGWorkspace({
                 <MeasureOverlay
                   ref={measureOverlayRef}
                   active={isFrozen}
-                  layout={{ leadColumns, metrics }}
+                  layout={stripLayout}
                   sampleRateHz={sampleRateHz}
                   paperSpeedMmS={paperSpeedMmS}
                   theme={theme.ecg}
                   view={measureView}
                   magnifier={magnifier}
+                  annotations={annotationSettings}
+                  beats={cardiac.annotations.current}
                   getSource={getMeasureSource}
-                  onResultChange={setMeasureSession}
+                  selectedBeat={selectedBeat}
+                  onStepBeat={stepBeat}
+                  onResultChange={handleMeasure}
                   onPan={handlePan}
                   onZoom={handleZoom}
                 />
@@ -613,6 +702,23 @@ export function ECGWorkspace({
           measurements={store.measurements}
           physiology={store.physiology}
           measureSession={isFrozen ? measureSession : null}
+          annotations={{
+            visible: showAnnotations,
+            isEmpty: frozenBeats.length === 0,
+            highlight,
+            onToggle: () => (showAnnotations ? hideAnnotations() : setShowAnnotations(true)),
+            onHighlightChange: setHighlight,
+          }}
+          beatStep={
+            isFrozen
+              ? {
+                  beat: selectedBeat,
+                  position: beatIndex < 0 ? null : beatIndex + 1,
+                  total: frozenBeats.length,
+                  onStep: stepBeat,
+                }
+              : null
+          }
           isReviewing={review.active}
           onToolChange={handleToolChange}
           onSnapChange={handleSnapChange}

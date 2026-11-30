@@ -14,6 +14,7 @@ export const lightTheme: Theme = {
     trace: palette.paperInk,
     calibration: palette.ink700,
     cursor: palette.paperGridBright,
+    annotation: palette.markBlue,
   },
   panel: {
     background: palette.paperWhite,
