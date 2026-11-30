@@ -18,7 +18,7 @@ from typing import Sequence
 
 import numpy as np
 
-from .beat import get_template, qrs_duration_s, qt_duration_s
+from .beat import get_template, onset_shift_s, qrs_duration_s, qt_duration_s
 from .types import LEAD_ORDER, CardiacEvent, EventKind
 
 PR_DISSOCIATION_THRESHOLD_S: float = 0.05
@@ -140,8 +140,8 @@ def _atrioventricular_intervals(
 ) -> list[float]:
     """Distancia de cada QRS a la actividad auricular que lo precede.
 
-    Es la materia prima de dos lecturas distintas: su media es el PR, y su
-    dispersión dice si alguien manda sobre alguien. Se calcula una vez.
+    Va de pico a pico: su dispersión dice si alguien manda sobre alguien, y
+    para eso da igual desde dónde se mida. El PR sí lo corrige `_pr_mean_s`.
     """
     if atrial_times.size == 0 or ventricular_times.size == 0:
         return []
@@ -183,23 +183,35 @@ def _is_dissociated(intervals: list[float]) -> bool:
     return True
 
 
-def _pr_mean_s(
-    atrial_times: np.ndarray,
-    ventricular_times: np.ndarray,
-    pr_is_measurable: bool,
-) -> float:
+def _pr_mean_s(events: Sequence[CardiacEvent], pr_is_measurable: bool) -> float:
+    """El PR medio, del inicio de la P al inicio del QRS.
+
+    Las plantillas son las mismas en todos los latidos conducidos de un ritmo;
+    si conviven varias se promedia la corrección de cada pareja.
+    """
     if not pr_is_measurable:
         # El ritmo no tiene PR por definición. No hay nada que promediar y el
         # umbral estadístico de abajo no basta: en un flutter la relación
         # F-QRS es perfectamente regular, así que la dispersión es cero y
         # cualquier guardarraíl basado en dispersión la daría por buena.
         return math.nan
-    intervals = _atrioventricular_intervals(atrial_times, ventricular_times)
+    atrial_times = _event_times(events, EventKind.ATRIAL)
+    intervals = _atrioventricular_intervals(
+        atrial_times, _event_times(events, EventKind.VENTRICULAR)
+    )
     if not intervals:
         return math.nan
     if _is_dissociated(intervals):
         return math.nan  # disociación auriculoventricular
-    return float(np.mean(intervals))
+    atrial = [e for e in events if e.kind is EventKind.ATRIAL]
+    shifts = []
+    for qrs in (e for e in events if e.kind is EventKind.VENTRICULAR):
+        preceding = int(np.searchsorted(atrial_times, qrs.t_s, side="right")) - 1
+        if preceding >= 0:
+            shifts.append(
+                onset_shift_s(atrial[preceding].template_id, qrs.template_id)
+            )
+    return float(np.mean(intervals) + np.mean(shifts))
 
 
 def av_relationship(
@@ -326,7 +338,7 @@ def measure(
         ventricular_rate_hz=ventricular_rate_hz,
         rr_mean_s=rr_mean_s,
         rr_std_s=rr_std_s,
-        pr_mean_s=_pr_mean_s(atrial, ventricular, pr_is_measurable),
+        pr_mean_s=_pr_mean_s(events, pr_is_measurable),
         qrs_duration_s=qrs_s,
         qt_s=qt_s,
         r_amplitude_lead_ii_v=float(signal_v[LEAD_ORDER.index("II")].max()),
