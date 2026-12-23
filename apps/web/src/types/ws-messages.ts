@@ -130,6 +130,9 @@ export interface MeasurementsMessage {
    * puede distinguir «no medible» de «todavía no medido». */
   atrial_activity: AtrialActivityName;
   av_relationship: AvRelationship | null;
+  /** Son las últimas válidas, mientras una fuente recién reconstruida acumula
+   * señal. */
+  stale?: boolean;
 }
 
 /** Acuse de una administracion concreta. Llega antes que el

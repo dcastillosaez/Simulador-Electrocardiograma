@@ -82,7 +82,7 @@ def test_clean_and_noisy_suites_actually_differ():
 
 def test_clean_suite_has_no_noise_at_all():
     """Los tests de fisiología corren con el ruido a cero. Sin excepciones."""
-    from .conftest import GOLDEN_SEED, GOLDEN_SAMPLE_RATE_HZ
+    from .conftest import GOLDEN_SEED
     from ecg_engine import EcgEngine
 
     engine = EcgEngine(rhythm_id="sinus_normal", seed=GOLDEN_SEED)

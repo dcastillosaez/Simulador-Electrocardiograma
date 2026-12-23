@@ -127,6 +127,11 @@ export interface ECGWorkspaceProps {
   webSocketFactory?: (url: string, protocols?: string[]) => WebSocket;
 }
 
+/** Esperas entre reintentos de conexión. */
+const RETRY_DELAYS_MS = [2000, 5000, 15000];
+/** Sin cierre limpio (1006), servidor que se va (1001) o reinicia (1012). */
+const RETRYABLE_CLOSE_CODES = new Set([1001, 1006, 1012]);
+
 export function ECGWorkspace({
   wsUrl,
   apiBaseUrl,
@@ -454,6 +459,35 @@ export function ECGWorkspace({
     }
   };
 
+  // Reintento escalonado cuando el servidor desaparece: un portátil que
+  // suspende o una API reiniciada no deberían pedir un clic. Solo para cierres
+  // anómalos; el de inactividad y el de aforo completo son deliberados.
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const retriesRef = useRef(0);
+  useEffect(() => {
+    if (store.connectionState !== "idle") {
+      retriesRef.current = 0;
+      setRetryAttempt(0);
+    }
+  }, [store.connectionState]);
+  useEffect(() => {
+    const code = store.lastDisconnect?.code;
+    const delayMs = RETRY_DELAYS_MS[retriesRef.current];
+    if (code === undefined || !RETRYABLE_CLOSE_CODES.has(code) || !selectedRhythm) return;
+    if (delayMs === undefined) {
+      setRetryAttempt(0);
+      return;
+    }
+    setRetryAttempt(retriesRef.current + 1);
+    const timer = setTimeout(() => {
+      retriesRef.current += 1;
+      handleRhythmSelect(selectedRhythm.rhythm_id, selectedRhythm);
+    }, delayMs);
+    return () => clearTimeout(timer);
+    // Cada cierre trae un objeto nuevo: es lo único que debe disparar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.lastDisconnect]);
+
   const currentParams =
     store.params ??
     (selectedRhythm
@@ -685,6 +719,7 @@ export function ECGWorkspace({
           disconnectReason={describeClose(store.lastDisconnect)}
           connectionState={store.connectionState}
           hasConnectedOnce={hasConnectedOnce}
+          retryAttempt={retryAttempt}
           onReconnect={
             selectedRhythm
               ? () => handleRhythmSelect(selectedRhythm.rhythm_id, selectedRhythm)
@@ -700,6 +735,7 @@ export function ECGWorkspace({
           avRelationship={store.avRelationship}
           axisDeg={currentParams?.axis.orientation_deg ?? null}
           measurements={store.measurements}
+          measurementsStale={store.measurementsStale}
           physiology={store.physiology}
           measureSession={isFrozen ? measureSession : null}
           annotations={{

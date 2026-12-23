@@ -5,7 +5,6 @@ from ecg_engine.leads import (
     ATRIAL_PRECORDIAL,
     ATRIAL_PROJECTION,
     DEFAULT_PROJECTION_SET,
-    LeadProjectionSet,
     NORMAL_AXIS_PROJECTION,
     QRS_PRECORDIAL,
     AxisZone,

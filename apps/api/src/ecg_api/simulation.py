@@ -76,6 +76,7 @@ class SimulationManager:
         # Desde cuándo genera la fuente cuya señal hay en la ventana. Ver
         # `next_chunk`.
         self._measured_source_s: float = 0.0
+        self._last_measurements: dict | None = None
         # Hasta dónde se han publicado ya contracciones. Es una marca de
         # agua, no un reloj: lo que ya salió no vuelve a salir.
         self._cardiac_published_until_s: float = 0.0
@@ -117,6 +118,7 @@ class SimulationManager:
         # fisiologias distintas.
         self._window = MeasurementWindow(self._engine.sample_rate_hz)
         self._measured_source_s = self._engine.source_started_s
+        self._last_measurements = None
         # Marca de agua nueva: un ritmo nuevo arranca en t=0, y conservar la
         # del ritmo anterior se comería sus primeros latidos.
         self._cardiac_published_until_s = 0.0
@@ -314,15 +316,23 @@ class SimulationManager:
             self._measured_source_s > 0.0
             and self._window.duration_s < MEASUREMENT_SETTLE_S
         ):
-            return None
+            # Mejor las últimas medidas, marcadas como provisionales, que un
+            # panel en blanco: con una rampa de fármaco cada escalón reconstruye
+            # la fuente y el hueco cubría media rampa.
+            if self._last_measurements is None:
+                return None
+            return {**self._last_measurements, "stale": True}
         definition = get_rhythm(self.rhythm_id)
-        return measurements_payload(
+        payload = measurements_payload(
             source=self._engine.source,
             window=self._window,
             t_end_s=self._engine.t_s,
             pr_is_measurable=self._pr_is_measurable(),
             atrial_activity=definition.atrial_activity,
         )
+        if payload is not None:
+            self._last_measurements = payload
+        return payload
 
     def _pr_is_measurable(self) -> bool:
         """El catálogo no sabe si un paciente inventado tiene PR: depende de la

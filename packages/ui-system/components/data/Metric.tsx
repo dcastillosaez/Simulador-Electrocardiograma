@@ -10,9 +10,11 @@ export interface MetricProps {
   /** La medida no existe todavía en el sistema, no es que haya fallado. Es el
    * caso de PR/QRS/QT hasta la Entrega 2. */
   unavailable?: boolean;
+  /** Valor anterior que se mantiene mientras llega el nuevo. */
+  stale?: boolean;
 }
 
-export function Metric({ label, value, unit, tone = "neutral", unavailable }: MetricProps) {
+export function Metric({ label, value, unit, tone = "neutral", unavailable, stale }: MetricProps) {
   return (
     <div className={styles.metric}>
       <span className={styles.label}>{label}</span>
@@ -23,7 +25,12 @@ export function Metric({ label, value, unit, tone = "neutral", unavailable }: Me
           </span>
         ) : (
           <>
-            <span className={`${styles.value} ${styles[tone]}`}>{value}</span>
+            <span
+              className={`${styles.value} ${styles[tone]} ${stale ? styles.stale : ""}`}
+              title={stale ? "Provisional: actualizando" : undefined}
+            >
+              {value}
+            </span>
             {unit && <span className={styles.unit}>{unit}</span>}
           </>
         )}

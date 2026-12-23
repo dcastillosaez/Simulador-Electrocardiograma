@@ -1,0 +1,8 @@
+# Reglas mínimas y bloqueantes: errores reales (sintaxis, nombres e imports
+# sin usar), no estilo.
+line-length = 88
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+# Hay imports diferidos a propósito (esquemas y conftest los agrupan por bloque).
+ignore = ["E402"]

@@ -19,6 +19,7 @@ from typing import Sequence
 import numpy as np
 
 from .beat import get_template, has_wave, onset_shift_s, qrs_duration_s, qt_duration_s
+from .pairing import pair_atrioventricular
 from .types import LEAD_ORDER, CardiacEvent, EventKind, WaveTarget
 
 PR_DISSOCIATION_THRESHOLD_S: float = 0.05
@@ -68,6 +69,9 @@ Cubre lo que se ve en la práctica —1:1, 2:1, 3:1, 4:1, y los Wenckebach 3:2,
 tope, cualquier par de frecuencias produce una proporción exacta y que nadie
 escribiría jamás en un informe, del tipo 22:3.
 """
+
+QTC_MIN_RR_S: float = 0.6 - 1e-3
+"""RR mínimo (100 lpm) para publicar un QTc, con margen de redondeo."""
 
 DISSOCIATED: str = "dissociated"
 """Aurícula y ventrículo laten cada uno por su cuenta."""
@@ -128,6 +132,10 @@ def qtc_bazett_s(qt_s: float, rr_s: float) -> float:
     """
     if math.isnan(qt_s) or math.isnan(rr_s) or rr_s <= 0.0:
         return math.nan
+    # Por encima de 100 lpm Bazett infla la cifra hasta valores absurdos
+    # (836 ms en una TV): mejor no publicar nada que enseñarla.
+    if rr_s < QTC_MIN_RR_S:
+        return math.nan
     return qt_s / math.sqrt(rr_s)
 
 
@@ -183,6 +191,25 @@ def _is_dissociated(intervals: list[float]) -> bool:
     return True
 
 
+def _conduction_cycle(events: Sequence[CardiacEvent]) -> tuple[int, int] | None:
+    """(ondas P, QRS) del ciclo de conducción más corto que explica la tira.
+
+    Se cuenta sobre los eventos y no dividiendo frecuencias: una ventana
+    cortada a mitad de un Wenckebach daba 5:4 o «variable» en un 4:3 regular.
+    Solo vale para políticas que emparejan por índice.
+    """
+    pairing = pair_atrioventricular(events, pairs_by_index=True)
+    waves = sorted(
+        [(wave.t_s, True) for wave, _ in pairing.conducted]
+        + [(wave.t_s, False) for wave in pairing.unconducted]
+    )
+    pattern = [conducted for _, conducted in waves]
+    for period in range(1, min(MAX_CONDUCTION_PERIOD, len(pattern) - 1) + 1):
+        if pattern[period:] == pattern[:-period] and any(pattern[:period]):
+            return period, sum(pattern[:period])
+    return None
+
+
 def _pr_mean_s(events: Sequence[CardiacEvent], pr_is_measurable: bool) -> float:
     """El PR medio, del inicio de la P al inicio del QRS.
 
@@ -221,6 +248,7 @@ def av_relationship(
     atrial_rate_hz: float,
     ventricular_rate_hz: float,
     dissociated: bool = False,
+    pairs_by_index: bool = False,
 ) -> str | None:
     """Cómo se relacionan las dos frecuencias, dicho como lo diría un informe.
 
@@ -261,6 +289,12 @@ def av_relationship(
     if _is_dissociated(_atrioventricular_intervals(atrial_times, ventricular_times)):
         return DISSOCIATED
 
+    cycle = _conduction_cycle(events) if pairs_by_index else None
+    if cycle is not None:
+        # Sin reducir: un ciclo 4:2 es un 2:1, y `Fraction` ya lo escribe así.
+        counted = Fraction(*cycle)
+        return f"{counted.numerator}:{counted.denominator}"
+
     measured = atrial_rate_hz / ventricular_rate_hz
     ratio = Fraction(measured).limit_denominator(AV_RATIO_MAX_TERM)
     if ratio.numerator > AV_RATIO_MAX_TERM or ratio.numerator < 1:
@@ -294,6 +328,7 @@ def measure(
     sample_rate_hz: int,
     pr_is_measurable: bool = True,
     atrial_rate_is_measurable: bool = True,
+    pairs_by_index: bool = False,
 ) -> Measurements:
     """Extrae las medidas fisiológicas de una simulación.
 
@@ -319,6 +354,13 @@ def measure(
     rr = np.diff(ventricular) if ventricular.size > 1 else np.array([])
     rr_mean_s = float(rr.mean()) if rr.size else math.nan
     rr_std_s = float(rr.std()) if rr.size else math.nan
+
+    # Con bloqueo periódico los RR no son uniformes y la media de una ventana
+    # cortada en cualquier punto bailaba. El ciclo entero sale de la aurícula.
+    cycle = _conduction_cycle(events) if pairs_by_index else None
+    if cycle is not None and cycle[0] > cycle[1] and atrial.size > 1:
+        ventricular_rate_hz = _rate_hz(atrial, duration_s) * cycle[1] / cycle[0]
+        rr_mean_s = 1.0 / ventricular_rate_hz
 
     ventricular_events = [e for e in events if e.kind is EventKind.VENTRICULAR]
     template_ids = {e.template_id for e in ventricular_events}

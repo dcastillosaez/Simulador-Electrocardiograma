@@ -411,14 +411,18 @@ function PatientLibrary({ patient, catalogClient, onLoad }: PatientLibraryProps)
   const [status, setStatus] = useState<string | null>(null);
   const [available, setAvailable] = useState(true);
 
-  const refresh = () =>
-    catalogClient
-      .listPatients()
-      .then(setSaved)
-      .catch((err: unknown) => {
+  const refresh = async () => {
+    try {
+      if (!(await catalogClient.isPersistenceAvailable())) {
         setAvailable(false);
-        setError(String(err));
-      });
+        return;
+      }
+      setSaved(await catalogClient.listPatients());
+    } catch (err) {
+      setAvailable(false);
+      setError(String(err));
+    }
+  };
 
   useEffect(() => {
     void refresh();

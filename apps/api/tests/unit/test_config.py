@@ -19,6 +19,7 @@ def test_settings_have_sane_defaults(monkeypatch):
     assert settings.cors_origins_list == [
         "http://localhost:5600",
         "http://localhost:5173",
+        "http://127.0.0.1:5600",
     ]
 
 

@@ -1,3 +1,5 @@
+// Los tipos de `test` en la configuración de Vite llegan por esta referencia.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference types="vitest/config" />
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";

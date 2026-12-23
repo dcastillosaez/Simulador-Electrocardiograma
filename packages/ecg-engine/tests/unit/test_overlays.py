@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from ecg_engine.overlays import (

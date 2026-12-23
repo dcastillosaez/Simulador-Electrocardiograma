@@ -69,6 +69,17 @@ export class CatalogClient {
   // Vive en el mismo cliente porque comparte base, token y manejo de errores;
   // separarlo habria duplicado las tres cosas.
 
+  /** Falso si la API arrancó sin base de datos: se pregunta antes para no
+   * llenar la consola de 503. Ante la duda, cierto. */
+  async isPersistenceAvailable(): Promise<boolean> {
+    try {
+      const health = await this.json<{ persistence?: string }>("/api/health");
+      return health.persistence !== "unavailable";
+    } catch {
+      return true;
+    }
+  }
+
   async listPatients(): Promise<CustomPatientSummary[]> {
     return this.json<CustomPatientSummary[]>("/api/patients");
   }

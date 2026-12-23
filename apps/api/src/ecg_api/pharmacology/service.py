@@ -14,6 +14,7 @@ from ecg_engine import EngineParams
 from ecg_engine.mechanics import MechanicalProfile, NORMAL_PROFILE
 from pharmacology_engine import (
     DrugAdministration,
+    PatientBaseline,
     PharmacologyEngine,
     PhysiologyState,
     Route,

@@ -173,9 +173,11 @@ def test_after_a_rebuild_the_previous_measurements_hold_while_signal_builds_up()
 
     m.update(_custom(280.0))
     _advance(m, 0.1)
-    # Nada nuevo que publicar: el cliente conserva el PR de 160, que es el
-    # del trazado que sigue en pantalla.
-    assert m.measurements() is None
+    # Todavía no hay señal nueva que medir: se repiten las del trazado que
+    # sigue en pantalla, marcadas como provisionales.
+    held = m.measurements()
+    assert held["stale"] is True
+    assert held["values"]["pr_ms"] == pytest.approx(160.0)
 
 
 def test_after_a_rebuild_only_the_new_signal_is_measured():

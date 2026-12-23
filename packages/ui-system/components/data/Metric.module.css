@@ -41,6 +41,10 @@
 .warning { color: var(--inspector-warning); }
 .critical { color: var(--inspector-critical); }
 
+.stale {
+  opacity: 0.5;
+}
+
 .unavailable {
   color: var(--text-muted);
 }

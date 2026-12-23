@@ -30,6 +30,7 @@ const RANGES: Record<string, ParameterRange> = {
 
 function makeClient(overrides: Partial<CatalogClient> = {}): CatalogClient {
   return {
+    isPersistenceAvailable: vi.fn().mockResolvedValue(true),
     listPatients: vi.fn().mockResolvedValue([]),
     getPatient: vi.fn(),
     createPatient: vi.fn().mockResolvedValue({}),

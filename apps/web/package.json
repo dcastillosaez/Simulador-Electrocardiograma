@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
     "tokens": "vite-node ../../packages/ui-system/tokens/build.ts"
@@ -19,6 +20,7 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.62.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.0.1",
@@ -29,8 +31,12 @@
     "@types/three": "^0.171.0",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.0.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.15.1",
     "jsdom": "^25.0.1",
     "typescript": "^5.6.3",
+    "typescript-eslint": "^8.77.0",
     "vite": "^8.2.1",
     "vitest": "^4.1.12",
     "ws": "^8.21.1"

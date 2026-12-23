@@ -10,6 +10,14 @@ Python 3.12 con `uv`, Node 22, Chromium de Playwright. API en modo degradado
 
 ---
 
+## Estado a 23 de diciembre de 2026
+
+Corregidos B1 a B5. En B5 la aurícula se contrae y el ventrículo queda parado (asistolia ventricular). El QTc ya no se publica por encima de 100 lpm. De las mejoras están hechas la reconexión automática, los linters en CI (la auditoría de dependencias bloquea desde crítico en npm y ante cualquier aviso en la API), las medidas provisionales, el recuento de la relación AV sobre eventos, la consulta previa a `/api/health` para evitar los 503, el origen `127.0.0.1` y la prueba de regresión.
+
+Queda pendiente describir el patrón de Wenckebach en el panel (mejora 4), las cachés de eventos que crecen con la sesión y la actualización de `jsdom`.
+
+---
+
 ## 1. Resumen
 
 | Gravedad | Nº | Asunto |

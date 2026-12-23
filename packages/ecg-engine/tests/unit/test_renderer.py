@@ -3,7 +3,6 @@ import pytest
 
 from ecg_engine.leads import (
     DEFAULT_PROJECTION_SET,
-    NORMAL_AXIS_PROJECTION,
     LeadProjectionSet,
     projection_from_mapping,
 )
