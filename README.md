@@ -45,7 +45,7 @@ Curvas de concentración, efectos, acumulación e interacciones. Cada dosis entr
 <td valign="top">
 
 **🫀 Corazón 3D sincronizado**<br>
-Modelo anatómico con válvulas cuyo ciclo manda el servidor. Una fibrilación auricular se lleva por delante la sístole auricular sin ningún caso especial.
+Cuatro cámaras huecas con pared que se contrae, válvulas cuyo ciclo manda el servidor y sangre que pasa de unas a otras. Una fibrilación auricular se lleva por delante la sístole auricular sin ningún caso especial.
 
 </td>
 <td valign="top">
@@ -230,7 +230,7 @@ Del lado de la distribución, el código de firma, actualizaciones y licencias e
 
 ## Licencia y atribución
 
-El código se distribuye bajo [Apache 2.0](LICENSE). El modelo anatómico `apps/web/public/models/heart.glb` es una obra derivada con licencia propia, CC BY-SA 2.1 Japón:
+El código se distribuye bajo [Apache 2.0](LICENSE). El modelo anatómico `apps/web/public/models/heart.glb` y sus moldes, `docs/fase-d/heart-casts.glb`, son obras derivadas con licencia propia, CC BY-SA 2.1 Japón:
 
 > BodyParts3D, Copyright© The Database Center for Life Science licensed by CC Attribution-Share Alike 2.1 Japan.
 

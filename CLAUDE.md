@@ -15,6 +15,7 @@ Este fichero son reglas, no estado. El estado y el porqué de cada decisión viv
 - `docs/fase-h/propagacion-electrica.md` — especificación de la propagación eléctrica en el corazón 3D, implementada de H1 a H5.
 - `docs/fase-h/estado.md` — qué está hecho de la fase H, qué se comprobó, en qué se apartó de la especificación y qué espera revisión humana (anatomía de H1, tiempos de H2, FPS en la máquina de referencia).
 - `docs/fase-f2/estado.md` — anotaciones fisiológicas de cada latido: qué está hecho, qué se comprobó y la revisión clínica que falta por firmar.
+- `docs/fase-i/camaras-huecas.md` y `docs/fase-i/estado.md` — el corazón hueco: pared, campo de movimiento, volumen y sangre, con lo que falta por revisar.
 - `docs/requisitos-del-sistema.md` y `docs/instalacion.md`.
 - `Instrucciones.md.txt` e `Instrucciones_Electrocardiograma.md` — el brief original, como contexto histórico.
 
@@ -54,7 +55,11 @@ Reglas que no se deducen leyendo el código y que, si se rompen, rompen algo.
 
 **La fisiología vive en `MechanicalProfile`**, no en el cliente. Los instantes del ciclo los manda el servidor (`packages/heart-engine/src/heart_engine/valves.py`) —cuatro por sístole para las válvulas, no dos, porque entre el cierre auriculoventricular y la apertura de las sigmoideas hay contracción y relajación isovolumétricas—; del cliente es solo cómo transcurre el viaje entre esos instantes. La patada auricular es la sístole auricular leída de la misma línea temporal, así que una fibrilación auricular se lleva la onda A por delante sin ningún caso especial.
 
-**Las valvas se validan contra dos pieles** —el órgano con miocardio y lo que se ve por defecto sin él— y en **siete puntos del recorrido**, compuestos con la misma cuenta que hace la GPU. Validar contra una sola piel, o solo en las dos poses extremas, da por bueno lo que al usuario se le ve asomar: ha fallado así dos veces. Los ángulos no se escriben a mano, se buscan contra dos propiedades comprobables: que ninguna valva se vea desde fuera y que cerrada no deje pasar por el orificio.
+**Las cámaras son huecas y el volumen manda.** `heart.glb` lleva por estructura una pared y una sangre, y dos luces que solo se comunican por las válvulas. El servidor declara en cada latido cuánto se vacía y cómo se llena el ventrículo, `contractionForVolume` deduce la postura y la sangre se coloca por mililitros: nunca al revés. Animar una contracción y dejar que el volumen salga solo dio un ventrículo que crecía en sístole durante meses.
+
+**Todo se deforma con un solo campo** (`motion/heart-motion.json`): pared, sangre, valvas y conducción. Una pieza con su propia escala o su propio pivote se despega de las demás.
+
+**Las valvas se validan en siete puntos del recorrido**, compuestos con la misma cuenta que hace la GPU: que no asomen del órgano y que al abrirse no se hundan en la pared. Validar solo las dos poses extremas da por bueno lo que al usuario se le ve asomar: ha fallado así dos veces.
 
 **La escala del trazado la negocian las dos dimensiones**, no solo el ancho. El papel encoge —milímetro más pequeño, cuadrícula igual de cuadrada, los mismos 250 mm a lo ancho— hasta que los 40 mm de tira a 10 mm/mV caben en el alto disponible, y solo si ni al mínimo de escala caben se baja la ganancia. Sacarla del ancho a secas descarta de oficio la ganancia estándar. El reparto lo calcula `computeLayoutMetrics` (`apps/web/src/render/layout-engine.ts`, campo `ecgWidthPx`), y el sobrante horizontal es del corazón 3D, no una franja vacía. En esa columna manda el inspector: pide primero su alto natural y el escenario scrollea con lo que quede, con suelo de 220 px. El marco del corazón ocupa ese sobrante entero, alto incluido, y el precio lo paga la cámara: con `fov` vertical un lienzo estrecho recorta el modelo por los costados, así que encuadra por el lado corto (`framingRadius`).
 
@@ -70,7 +75,7 @@ Reglas que no se deducen leyendo el código y que, si se rompen, rompen algo.
 
 **Lo que dibuja el corazón es función pura del tiempo.** Pose, válvulas, pulso, tejido y actividad continua se calculan del instante y de las líneas temporales, sin nada acumulado entre fotogramas; lo caótico lleva semilla fija. Por eso el repaso del trazado congelado funciona: mueve un cursor (`PlaybackClock`) y nunca consume el buffer ni habla con el servidor. La poda de las líneas temporales es contra la cabeza del directo, con margen igual al papel, y va con los mensajes (`useCardiacTimeline`), no con el dibujo: tiene que correr aunque la escena no esté montada.
 
-**La conducción se deforma con su cámara.** Cuelga de un grupo por cámara, con el pivote del nodo y su misma fila de `DEFORMATION`: los pivotes del `.glb` difieren y un grupo compartido se despega de la pared. Los trayectos y el mapa de activación se generan con `docs/fase-h/build-conduction-paths.py` y `build-activation-map.py`, que validan contra las dos pieles en siete puntos del ciclo y regeneran idéntico con `--check`; no se editan a mano. Ningún módulo de la propagación pregunta por un `rhythm_id`, y un test lo comprueba.
+**La geometría del corazón se genera, no se edita a mano**, y en este orden, porque cada paso lee el anterior: `docs/fase-i/build-chambers.py`, `docs/fase-h/build-conduction-paths.py` y `build-activation-map.py`. Los tres validan antes de escribir y regeneran idéntico con `--check`. Ningún módulo de la propagación pregunta por un `rhythm_id`, y un test lo comprueba.
 
 **Golden signals en tres niveles.** Si cambia la señal de un ritmo, es cambio intencional o es regresión. No hay tercera opción.
 
