@@ -1,29 +1,22 @@
-import { useEffect, useMemo, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, type MutableRefObject } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
-import { Group, Mesh, Vector3, type Material, type Plane } from "three";
+import type { Mesh, Plane } from "three";
+import type { PosableMesh } from "../HeartAnimator";
+import { motionSlots } from "../motion/motion-geometry";
 import {
-  CONDUCTION_GROUP_NAMES,
-  CONDUCTION_GROUPS,
-  type ConductionGroupName,
-} from "../HeartAnimator";
-import type { HeartNodes } from "../heart-nodes";
-import {
-  CONDUCTION_CHAMBERS,
   CONDUCTION_DATA,
   CONDUCTION_STRUCTURES,
   structureAt,
-  type ConductionChamber,
   type ConductionStructure,
 } from "./conduction-structures";
-import { STRUCTURE_ATTRIBUTE, buildConductionGeometries } from "./conduction-geometry";
+import { STRUCTURE_ATTRIBUTE, buildConductionGeometry } from "./conduction-geometry";
 import { createConductionMaterial, type ConductionUniforms } from "./conduction-material";
 
 export interface ConductionSystemProps {
-  nodes: HeartNodes;
   uniforms: ConductionUniforms;
-  /** Los grupos se entregan aquí para que `HeartModel` les aplique la misma
-   * excursión que a su cámara, en el mismo fotograma. */
-  groups: MutableRefObject<Partial<Record<ConductionGroupName, Group>>>;
+  /** La malla se entrega aquí para que `HeartModel` le ponga la misma postura que
+   * a la pared, en el mismo fotograma. */
+  meshRef: MutableRefObject<PosableMesh | null>;
   visible: boolean;
   opacity: number;
   /** Los mismos planos de corte que el resto del corazón. */
@@ -34,17 +27,16 @@ export interface ConductionSystemProps {
   onSelect?: (structure: ConductionStructure | null) => void;
 }
 
-/** El sistema de conducción sobre el corazón: cuatro mallas, una por cámara,
- * con los tubos de todas las estructuras que cuelgan de ella.
+/** El sistema de conducción dentro de la pared: una malla con los tubos de todas
+ * las estructuras.
  *
  * La geometría y el material se crean una vez, al montar. Lo que cambia
- * durante la reproducción —la escala de cada grupo y el pulso— son números
+ * durante la reproducción —la postura y el pulso— son números
  * que escribe el bucle de dibujo: ni una geometría ni un material nuevos por
  * fotograma. */
 export function ConductionSystem({
-  nodes,
   uniforms,
-  groups,
+  meshRef,
   visible,
   opacity,
   planes,
@@ -52,30 +44,15 @@ export function ConductionSystem({
   selected,
   onSelect,
 }: ConductionSystemProps) {
-  // Los pivotes salen de los nodos del modelo cargado y no del fichero de
-  // trayectos: así el grupo cae exactamente donde está el nodo que imita,
-  // aunque el `.glb` se reexporte con otro origen.
-  const pivots = useMemo(() => {
-    const result = {} as Record<ConductionChamber, Vector3>;
-    for (const chamber of CONDUCTION_CHAMBERS) {
-      const node = nodes[chamber] as unknown as { position: Vector3 };
-      result[chamber] = node.position.clone();
-    }
-    return result;
-  }, [nodes]);
-
-  const geometries = useMemo(
-    () => buildConductionGeometries(CONDUCTION_DATA, pivots),
-    [pivots]
-  );
+  const geometry = useMemo(() => buildConductionGeometry(CONDUCTION_DATA), []);
   const material = useMemo(() => createConductionMaterial(uniforms), [uniforms]);
 
   useEffect(
     () => () => {
-      for (const geometry of Object.values(geometries)) geometry?.dispose();
+      geometry.dispose();
       material.dispose();
     },
-    [geometries, material]
+    [geometry, material]
   );
 
   useEffect(() => {
@@ -93,6 +70,19 @@ export function ConductionSystem({
   useEffect(() => {
     uniforms.uSelected.value = selected === null ? -1 : CONDUCTION_STRUCTURES.indexOf(selected);
   }, [uniforms, selected]);
+
+  const register = useCallback(
+    (mesh: Mesh | null) => {
+      const slots = motionSlots(geometry);
+      if (mesh === null || slots === null) {
+        meshRef.current = null;
+        return;
+      }
+      mesh.updateMorphTargets();
+      meshRef.current = Object.assign(mesh, { slots });
+    },
+    [geometry, meshRef]
+  );
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     if (!onSelect) return;
@@ -113,29 +103,12 @@ export function ConductionSystem({
   if (!visible) return null;
 
   return (
-    <>
-      {CONDUCTION_GROUP_NAMES.map((name) => {
-        const chamber = CONDUCTION_GROUPS[name];
-        const geometry = geometries[chamber];
-        if (geometry === null) return null;
-        return (
-          <group
-            key={name}
-            position={pivots[chamber]}
-            ref={(group: Group | null) => {
-              if (group) groups.current[name] = group;
-              else delete groups.current[name];
-            }}
-          >
-            <mesh
-              geometry={geometry}
-              material={material as Material}
-              renderOrder={renderOrder}
-              onClick={handleClick}
-            />
-          </group>
-        );
-      })}
-    </>
+    <mesh
+      ref={register}
+      geometry={geometry}
+      material={material}
+      renderOrder={renderOrder}
+      onClick={handleClick}
+    />
   );
 }

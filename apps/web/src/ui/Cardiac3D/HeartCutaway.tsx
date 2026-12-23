@@ -14,153 +14,165 @@ import {
   Plane,
   PlaneGeometry,
   ReplaceStencilOp,
-  type BufferGeometry,
 } from "three";
-import { HEART_NODE_NAMES, type HeartNodeName, type HeartNodes } from "./heart-nodes";
 import { CAP_SIZE } from "./heart-cut";
+import { followPose } from "./HeartAnimator";
+import { CUT_SLOT, RENDER_ORDER } from "./render-order";
 
-/** Tapas de la sección.
+/** Secciones del corte.
  *
- * Cortar una malla cerrada con un plano no deja una superficie: deja un
- * agujero por el que se ve el interior de la cáscara, y una cavidad hueca se
- * lee como un error de modelado, no como un corte. Estas tapas son lo que
- * convierte el agujero en una sección maciza del color de la estructura.
+ * Cortar una malla cerrada con un plano no deja una superficie: deja un agujero
+ * por el que se ve el interior de la cáscara. Estas tapas lo cierran con el color
+ * de lo que se ha cortado. Como cada estructura es una **pared**, la sección es
+ * un anillo con su grosor real y en medio queda la luz; la sangre que la llena es
+ * otro sólido, con su propia sección translúcida.
  *
  * La técnica es la del ejemplo `webgl_clipping_stencil` de Three.js: por cada
- * estructura se cuentan en el buffer de stencil las caras traseras menos las
- * delanteras —donde el resultado no es cero, el rayo entró en el sólido y no
- * salió, así que ahí hay material cortado— y después se pinta un cuadrado
- * enorme dejando pasar solo esos píxeles.
+ * sólido se cuentan en el buffer de stencil las caras traseras menos las
+ * delanteras —donde el resultado no es cero, el rayo entró y no salió, así que ahí
+ * hay material cortado— y después se pinta un cuadrado enorme dejando pasar solo
+ * esos píxeles.
  *
  * **Vale igual para varios planos a la vez.** La cuenta del stencil no depende
- * de qué plano abrió el sólido, así que las dos pasadas por estructura sirven
- * para todas las tapas: solo hay que añadir un cuadrado por plano. Por eso
- * pasar de un corte a tres cuesta 18 pasadas de stencil igualmente y 27 tapas
- * en vez de 9, y no el triple de todo.
+ * de qué plano abrió el sólido: solo hay que añadir un cuadrado por plano,
+ * recortado por los demás.
  *
- * Tres detalles que no son opcionales:
+ * Dos detalles que no son opcionales:
  *
- * Las mallas de stencil **copian la matriz del nodo** en cada fotograma en vez
- * de colgar de él. Tienen que seguir la escala que el animador escribe con
- * cada latido —si no, el borde del corte bailaría contra la cavidad que late—
- * y colgarlas del nodo con `createPortal` lo conseguía, pero al desmontar el
- * portal React Three Fiber se lleva por delante los nodos del GLTF. Como la
- * escena viene del caché de `useGLTF` y sobrevive al componente, el siguiente
- * montaje ya no encontraba las estructuras y `bindHeartNodes` reventaba.
- * Comprobado: encender y apagar el corte tres veces y cambiar de vista bastaba.
+ * El orden de dibujado va explícito (`render-order.ts`): cuenta, sección, y el
+ * resto al final. Con el orden por defecto la tapa se dibujaría antes de que el
+ * stencil estuviera escrito. Y la cuenta de un sólido translúcido va en la lista
+ * de lo translúcido, como su tapa: en la otra se quedaría escrita y la primera
+ * pared la borraría.
  *
- * El orden de dibujado importa y por eso va explícito: stencil, tapas, y las
- * mallas de color al final. Con el orden por defecto la tapa se dibujaría
- * antes de que el stencil estuviera escrito.
- *
- * El stencil se limpia después de la **última** tapa de cada estructura. Antes
- * contaminaría a las tapas que aún faltan por dibujar de esa misma estructura;
- * después, la cuenta pasaría a la siguiente y las cámaras se taparían unas con
- * el color de otras. */
+ * El stencil se limpia después de la **última** tapa de cada sólido. Antes
+ * contaminaría a las que faltan de ese mismo; después, la cuenta pasaría al
+ * siguiente. */
+
+/** Un sólido que el corte secciona. */
+export interface CutSolid {
+  key: string;
+  /** La malla que se ve. Las del stencil comparten su geometría y su postura: el
+   * borde de la sección no puede bailar contra la pared que late. */
+  mesh: Mesh;
+  color: number;
+  opacity: number;
+}
 
 export interface HeartCutawayProps {
-  nodes: HeartNodes;
+  solids: readonly CutSolid[];
   /** Planos activos. La geometría se conserva donde está del lado bueno de
    * todos: dos planos abren una esquina, tres un octante. */
   planes: Plane[];
-  /** Material de tapa por estructura. Los crea y actualiza `HeartModel`, que
-   * es quien sabe de opacidad y aislamiento. */
-  capMaterials: Record<HeartNodeName, MeshStandardMaterial>;
-  /** Estructuras apagadas. Se saltan también aquí: si no, una malla invisible
-   * seguiría escribiendo su cuenta en el stencil y pintando su tapa. */
-  hidden: ReadonlySet<HeartNodeName>;
 }
-
-/** Hueco de orden de dibujado por estructura. Diez da sitio a la pasada de
- * stencil y a una tapa por plano sin invadir el de la siguiente. */
-const SLOT = 10;
-const STENCIL_ORDER = (structure: number) => structure * SLOT + 1;
-const CAP_ORDER = (structure: number, plane: number) => structure * SLOT + 2 + plane;
-
-/** Las nueve mallas de color, después de todas las tapas. */
-export const CLIPPED_MESH_ORDER = HEART_NODE_NAMES.length * SLOT + SLOT;
 
 interface CapEntry {
   mesh: Mesh;
   plane: Plane;
 }
 
-export function HeartCutaway({
-  nodes,
-  planes,
-  capMaterials,
-  hidden,
-}: HeartCutawayProps) {
-  const stencilMeshes = useRef<Mesh[]>([]);
-  const caps = useRef<CapEntry[]>([]);
+function createStencilPair(planes: Plane[], transparent: boolean) {
+  // No pintan nada ni miran la profundidad, solo llevan la cuenta. Llevan
+  // **todos** los planos: tiene que ser la del sólido ya recortado, o la tapa de
+  // uno se saldría por donde corta otro.
+  const base = {
+    depthWrite: false,
+    depthTest: false,
+    colorWrite: false,
+    stencilWrite: true,
+    stencilFunc: AlwaysStencilFunc,
+    clippingPlanes: planes,
+    transparent,
+  };
+  const back = new MeshBasicMaterial({ ...base, side: BackSide });
+  back.stencilFail = IncrementWrapStencilOp;
+  back.stencilZFail = IncrementWrapStencilOp;
+  back.stencilZPass = IncrementWrapStencilOp;
 
+  const front = new MeshBasicMaterial({ ...base, side: FrontSide });
+  front.stencilFail = DecrementWrapStencilOp;
+  front.stencilZFail = DecrementWrapStencilOp;
+  front.stencilZPass = DecrementWrapStencilOp;
+  return { back, front };
+}
+
+/** Material de una sección. La cara se ve por los dos lados porque el plano puede
+ * acabar mirando hacia cualquier parte al orbitar. */
+export function createCapMaterial(
+  color: number,
+  opacity: number,
+  otherPlanes: Plane[]
+): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({
+    color,
+    side: DoubleSide,
+    // Una sección de tejido no brilla. Más mate que la superficie exterior, que
+    // es lo que la hace leerse como corte y no como otra cara del modelo.
+    roughness: 0.95,
+    metalness: 0,
+    transparent: opacity < 1,
+    opacity,
+    depthWrite: opacity >= 1,
+    stencilWrite: true,
+    stencilRef: 0,
+    stencilFunc: NotEqualStencilFunc,
+  });
+  if (otherPlanes.length > 0) material.clippingPlanes = otherPlanes;
+  material.stencilFail = ReplaceStencilOp;
+  material.stencilZFail = ReplaceStencilOp;
+  material.stencilZPass = ReplaceStencilOp;
+  return material;
+}
+
+export function HeartCutaway({ solids, planes }: HeartCutawayProps) {
+  const caps = useRef<CapEntry[]>([]);
   const capGeometry = useMemo(() => new PlaneGeometry(CAP_SIZE, CAP_SIZE), []);
 
-  const stencilMaterials = useMemo(() => {
-    const table = {} as Record<
-      HeartNodeName,
-      { back: MeshBasicMaterial; front: MeshBasicMaterial }
-    >;
-    for (const name of HEART_NODE_NAMES) {
-      // `colorWrite: false` y `depthTest: false`: estas dos pasadas no pintan
-      // nada ni miran la profundidad, solo llevan la cuenta en el stencil.
-      // Llevan **todos** los planos: la cuenta tiene que ser la del sólido ya
-      // recortado por los tres, o la tapa de uno se saldría por donde corta
-      // otro.
-      const base = {
-        depthWrite: false,
-        depthTest: false,
-        colorWrite: false,
-        stencilWrite: true,
-        stencilFunc: AlwaysStencilFunc,
-        clippingPlanes: planes,
-      };
-      const back = new MeshBasicMaterial({ ...base, side: BackSide });
-      back.stencilFail = IncrementWrapStencilOp;
-      back.stencilZFail = IncrementWrapStencilOp;
-      back.stencilZPass = IncrementWrapStencilOp;
+  const stencil = useMemo(
+    () => ({
+      opaque: createStencilPair(planes, false),
+      translucent: createStencilPair(planes, true),
+    }),
+    [planes]
+  );
 
-      const front = new MeshBasicMaterial({ ...base, side: FrontSide });
-      front.stencilFail = DecrementWrapStencilOp;
-      front.stencilZFail = DecrementWrapStencilOp;
-      front.stencilZPass = DecrementWrapStencilOp;
+  const capMaterials = useMemo(
+    () =>
+      solids.map((solid) =>
+        planes.map((plane) =>
+          createCapMaterial(
+            solid.color,
+            solid.opacity,
+            planes.filter((other) => other !== plane)
+          )
+        )
+      ),
+    [solids, planes]
+  );
 
-      table[name] = { back, front };
-    }
-    return table;
-  }, [planes]);
-
-  useEffect(() => {
-    const tracked = stencilMeshes;
-    const trackedCaps = caps;
-    return () => {
-      tracked.current = [];
-      trackedCaps.current = [];
-      capGeometry.dispose();
-      for (const pair of Object.values(stencilMaterials)) {
-        pair.back.dispose();
-        pair.front.dispose();
+  useEffect(() => () => capGeometry.dispose(), [capGeometry]);
+  useEffect(
+    () => () => {
+      for (const { back, front } of Object.values(stencil)) {
+        back.dispose();
+        front.dispose();
       }
-    };
-  }, [capGeometry, stencilMaterials]);
+    },
+    [stencil]
+  );
+  useEffect(
+    () => () => {
+      for (const material of capMaterials.flat()) material.dispose();
+    },
+    [capMaterials]
+  );
 
   useFrame(() => {
-    // Las mallas de stencil siguen a su nodo copiándole la matriz de mundo.
-    // Con `matrixAutoUpdate` apagado, Three la usa tal cual en vez de
-    // recomponerla desde posición, rotación y escala.
-    for (const mesh of stencilMeshes.current) {
-      const source = mesh.userData.source as Mesh | undefined;
-      if (!source) continue;
-      source.updateWorldMatrix(true, false);
-      mesh.matrix.copy(source.matrixWorld);
-      mesh.matrixWorldNeedsUpdate = true;
-    }
-
     // Cada tapa se pega a su plano, que se mueve con el mando.
     for (const { mesh, plane } of caps.current) {
       plane.coplanarPoint(mesh.position);
       // `lookAt` orienta el +Z del objeto hacia el punto. El cuadrado tiene su
-      // normal en +Z y la normal del plano apunta hacia la mitad que se quita,
+      // normal en +Z y la normal del plano apunta hacia la mitad que se queda,
       // así que se mira al lado contrario para que la tapa dé la cara a quien
       // observa.
       mesh.lookAt(
@@ -173,40 +185,35 @@ export function HeartCutaway({
 
   return (
     <>
-      {HEART_NODE_NAMES.map((name, structure) => {
-        if (hidden.has(name)) return null;
-        const node = nodes[name] as unknown as Mesh;
-        const geometry = node.geometry as BufferGeometry;
-        const { back, front } = stencilMaterials[name];
-        const trackStencil = (mesh: Mesh | null) => {
-          if (mesh === null) return;
-          mesh.matrixAutoUpdate = false;
-          mesh.userData.source = node;
-          if (!stencilMeshes.current.includes(mesh)) stencilMeshes.current.push(mesh);
+      {solids.map((solid, index) => {
+        const translucent = solid.opacity < 1;
+        const { back, front } = translucent ? stencil.translucent : stencil.opaque;
+        const order =
+          (translucent ? RENDER_ORDER.bloodSection : RENDER_ORDER.wallSection) +
+          index * CUT_SLOT;
+        const follow = (mesh: Mesh | null) => {
+          if (mesh) followPose(mesh, solid.mesh);
         };
-
         return (
-          <group key={`cut-${name}`}>
-            <mesh
-              ref={trackStencil}
-              geometry={geometry}
-              material={back}
-              renderOrder={STENCIL_ORDER(structure)}
-            />
-            <mesh
-              ref={trackStencil}
-              geometry={geometry}
-              material={front}
-              renderOrder={STENCIL_ORDER(structure)}
-            />
-            {planes.map((plane, index) => (
+          <group key={solid.key}>
+            {[back, front].map((material, side) => (
+              <mesh
+                key={side}
+                ref={follow}
+                geometry={solid.mesh.geometry}
+                material={material}
+                renderOrder={order}
+                frustumCulled={false}
+              />
+            ))}
+            {planes.map((plane, i) => (
               <CapMesh
-                key={`cap-${name}-${index}`}
+                key={i}
                 geometry={capGeometry}
-                material={capMaterials[name]}
+                material={capMaterials[index][i]}
                 plane={plane}
-                renderOrder={CAP_ORDER(structure, index)}
-                clearsStencil={index === planes.length - 1}
+                renderOrder={order + 1 + i}
+                clearsStencil={i === planes.length - 1}
                 register={caps}
               />
             ))}
@@ -251,26 +258,12 @@ function CapMesh({
   }, [plane, clearsStencil, register]);
 
   return (
-    <mesh ref={ref} geometry={geometry} material={material} renderOrder={renderOrder} />
+    <mesh
+      ref={ref}
+      geometry={geometry}
+      material={material}
+      renderOrder={renderOrder}
+      frustumCulled={false}
+    />
   );
-}
-
-/** Material de tapa para una estructura. La cara se ve por los dos lados
- * porque el plano puede acabar mirando hacia cualquier parte al orbitar. */
-export function createCapMaterial(color: number): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({
-    color,
-    side: DoubleSide,
-    // Una sección de tejido no brilla. Más mate que la superficie exterior,
-    // que es lo que la hace leerse como corte y no como otra cara del modelo.
-    roughness: 0.95,
-    metalness: 0,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: NotEqualStencilFunc,
-  });
-  material.stencilFail = ReplaceStencilOp;
-  material.stencilZFail = ReplaceStencilOp;
-  material.stencilZPass = ReplaceStencilOp;
-  return material;
 }

@@ -10,6 +10,7 @@ import {
   framingRadius,
   presetDistance,
   presetPosition,
+  presetTarget,
   silhouetteHalfExtents,
   silhouetteRadius,
   viewDepth,
@@ -22,6 +23,11 @@ const HALF_FOV = (CAMERA_FOV_DEG / 2) * (Math.PI / 180);
 function distanceFromOrigin(preset: CameraPreset): number {
   const [x, y, z] = presetPosition(preset);
   return Math.hypot(x, y, z);
+}
+
+function distanceFromTarget(preset: CameraPreset): number {
+  const target = presetTarget(preset);
+  return Math.hypot(...presetPosition(preset).map((v, i) => v - target[i]));
 }
 
 /** Lo que se ve de alto y de ancho a la distancia de la cara de delante, que
@@ -55,7 +61,19 @@ describe("silueta por vista", () => {
 });
 
 describe("encuadre de la cámara", () => {
-  it("deja la cámara fuera del modelo en las seis vistas", () => {
+  it("todas miran al centro menos la de cuatro cámaras, que deja sitio a los mandos", () => {
+    for (const preset of PRESETS) {
+      const offset = Math.hypot(...presetTarget(preset));
+      if (preset === "fourChamber") {
+        expect(offset).toBeGreaterThan(0);
+        expect(offset).toBeLessThan(0.1);
+      } else {
+        expect(offset).toBe(0);
+      }
+    }
+  });
+
+  it("deja la cámara fuera del modelo en todas las vistas", () => {
     // El fallo que esto vigila no da error ni pantalla negra: la cámara
     // quedaba a 0,32 del centro, dentro de una esfera envolvente de 0,654, y
     // la escena mostraba una pared de un solo color. Se lee como un corazón
@@ -69,7 +87,7 @@ describe("encuadre de la cámara", () => {
     // Las vistas superior e inferior llevan un Z mínimo que alarga el vector:
     // sin normalizar, la distancia real no sería la que se pidió.
     for (const preset of PRESETS) {
-      expect(distanceFromOrigin(preset)).toBeCloseTo(presetDistance(preset), 6);
+      expect(distanceFromTarget(preset)).toBeCloseTo(presetDistance(preset), 6);
     }
   });
 
@@ -140,7 +158,7 @@ describe("encuadre en un marco más alto que ancho", () => {
     }
   });
 
-  it("mantiene el modelo entero dentro del encuadre en las seis vistas", () => {
+  it("mantiene el modelo entero dentro del encuadre en todas las vistas", () => {
     for (const preset of PRESETS) {
       const silhouette = silhouetteHalfExtents(preset);
       const visible = visibleHalfExtents(preset, TALL);

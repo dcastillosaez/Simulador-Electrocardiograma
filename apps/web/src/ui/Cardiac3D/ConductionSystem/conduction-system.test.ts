@@ -1,35 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { Vector3 } from "three";
-import {
-  CONDUCTION_GROUPS,
-  CONDUCTION_GROUP_NAMES,
-  DEFORMATION,
-  applyExcursion,
-  deformPoint,
-} from "../HeartAnimator";
-import { HEART_NODE_NAMES, type HeartNodes } from "../heart-nodes";
+import { movePoint } from "../motion/motion-field";
+import { motionSlots } from "../motion/motion-geometry";
 import { MM_PER_UNIT } from "../heart-scale";
 import {
   CONDUCTION_CHAMBERS,
   CONDUCTION_DATA,
   CONDUCTION_STRUCTURES,
   STRUCTURE_INFO,
-  type ConductionChamber,
 } from "./conduction-structures";
 import {
   PROGRESS_ATTRIBUTE,
   STRUCTURE_ATTRIBUTE,
-  buildConductionGeometries,
+  buildConductionGeometry,
 } from "./conduction-geometry";
-
-function pivots(): Record<ConductionChamber, Vector3> {
-  const result = {} as Record<ConductionChamber, Vector3>;
-  for (const chamber of CONDUCTION_CHAMBERS) {
-    const [x, y, z] = CONDUCTION_DATA.pivots[chamber];
-    result[chamber] = new Vector3(x, y, z);
-  }
-  return result;
-}
 
 function distanceMm(a: number[], b: number[]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * MM_PER_UNIT;
@@ -72,7 +55,7 @@ describe("datos del sistema de conducción", () => {
     );
   });
 
-  it("cada trayecto cuelga de una de las cuatro cámaras", () => {
+  it("cada trayecto va en la pared de una de las cuatro cámaras", () => {
     for (const structure of CONDUCTION_STRUCTURES) {
       for (const path of CONDUCTION_DATA.structures[structure].paths) {
         expect(CONDUCTION_CHAMBERS).toContain(path.chamber);
@@ -82,109 +65,47 @@ describe("datos del sistema de conducción", () => {
 });
 
 describe("deformación de la conducción", () => {
-  it("cada grupo recibe exactamente la fila de su cámara", () => {
-    for (const name of CONDUCTION_GROUP_NAMES) {
-      expect(DEFORMATION[name]).toBe(DEFORMATION[CONDUCTION_GROUPS[name]]);
-    }
-  });
-
-  it("los pivotes de los grupos son los de los nodos de su cámara", () => {
-    // Los pivotes de las cuatro cámaras difieren: es la razón de que haya un
-    // grupo por cámara. Si un día coincidieran, bastaría con uno.
-    const [lv, rv] = [CONDUCTION_DATA.pivots.LeftVentricle, CONDUCTION_DATA.pivots.RightVentricle];
-    expect(distanceMm(lv, rv)).toBeGreaterThan(30);
-  });
-
-  it("applyExcursion escala los grupos de la conducción igual que su cámara", () => {
-    const heart = {} as HeartNodes;
-    for (const name of HEART_NODE_NAMES) {
-      heart[name] = { name, children: [], scale: { x: 1, y: 1, z: 1 } };
-    }
-    const groups = Object.fromEntries(
-      CONDUCTION_GROUP_NAMES.map((name) => [name, { scale: { x: 1, y: 1, z: 1 } }])
-    );
-    applyExcursion(heart, { atria: 0.7, ventricles: 0.4 }, groups);
-    for (const name of CONDUCTION_GROUP_NAMES) {
-      expect(groups[name].scale).toEqual(heart[CONDUCTION_GROUPS[name]].scale);
-    }
-  });
-
-  // La holgura en las uniones entre grupos se mide en la excursión máxima y
-  // queda fijada aquí. Si una regeneración de los trayectos o un cambio de la
-  // tabla de deformación la hace crecer, este test lo dice antes de que se vea
-  // un hueco entre el nodo AV y el His.
-  const EXTREMES = [
+  const POSES = [
     { atria: 1, ventricles: 0 },
     { atria: 0, ventricles: 1 },
     { atria: 1, ventricles: 1 },
   ];
 
-  function maxGapMm(
-    point: [number, number, number],
-    a: ConductionChamber,
-    b: ConductionChamber
-  ): number {
-    const groupA = CONDUCTION_GROUP_NAMES.find((n) => CONDUCTION_GROUPS[n] === a)!;
-    const groupB = CONDUCTION_GROUP_NAMES.find((n) => CONDUCTION_GROUPS[n] === b)!;
-    return Math.max(
-      ...EXTREMES.map((excursions) =>
-        distanceMm(
-          deformPoint(point, CONDUCTION_DATA.pivots[a], groupA, excursions),
-          deformPoint(point, CONDUCTION_DATA.pivots[b], groupB, excursions)
-        )
-      )
-    );
-  }
-
-  it("la unión del nodo AV con el His se separa como mucho 2,1 mm", () => {
-    const gap = maxGapMm(
-      CONDUCTION_DATA.landmarks.av_his_junction,
-      "RightAtrium",
-      "LeftVentricle"
-    );
-    expect(gap).toBeCloseTo(CONDUCTION_DATA.junction_gap_mm.av_his, 1);
-    expect(gap).toBeLessThanOrEqual(2.1);
-  });
-
-  it("la unión del His con la rama derecha se separa como mucho 1,3 mm", () => {
-    const gap = maxGapMm(
-      CONDUCTION_DATA.landmarks.his_right_bundle_junction,
-      "LeftVentricle",
-      "RightVentricle"
-    );
-    expect(gap).toBeCloseTo(CONDUCTION_DATA.junction_gap_mm.his_right_bundle, 1);
-    expect(gap).toBeLessThanOrEqual(1.3);
-  });
-});
-
-describe("buildConductionGeometries", () => {
-  const geometries = buildConductionGeometries(CONDUCTION_DATA, pivots());
-
-  it("da una geometría por cámara, con los atributos del pulso", () => {
-    for (const chamber of CONDUCTION_CHAMBERS) {
-      const geometry = geometries[chamber];
-      expect(geometry).not.toBeNull();
-      const count = geometry!.getAttribute("position").count;
-      expect(geometry!.getAttribute(PROGRESS_ATTRIBUTE).count).toBe(count);
-      expect(geometry!.getAttribute(STRUCTURE_ATTRIBUTE).count).toBe(count);
+  it("los trayectos que se tocan en reposo se siguen tocando contraídos", () => {
+    // Un punto del espacio solo tiene un desplazamiento: el nodo AV cuelga de la
+    // aurícula y el His del ventrículo, y no hay hueco que pueda abrirse.
+    const av = CONDUCTION_DATA.structures.av_node.paths[0].points.at(-1)!;
+    const his = CONDUCTION_DATA.structures.his_bundle.paths[0].points[0];
+    const rest = distanceMm(av, his);
+    for (const pose of POSES) {
+      expect(distanceMm(movePoint(av, pose), movePoint(his, pose))).toBeLessThan(rest + 0.3);
     }
   });
 
-  it("los vértices quedan relativos al pivote de su cámara", () => {
-    // Un tubo de Purkinje del ventrículo izquierdo, devuelto a la escena,
-    // tiene que caer a menos de un radio de algún punto de sus trayectos.
-    const geometry = geometries.LeftVentricle!;
+  it("se mueven con su pared: el nodo AV baja con el anillo en la sístole", () => {
+    const { av_his_junction } = CONDUCTION_DATA.landmarks;
+    const moved = movePoint(av_his_junction, { atria: 0, ventricles: 1 });
+    expect(distanceMm(moved, av_his_junction)).toBeGreaterThan(3);
+  });
+});
+
+describe("buildConductionGeometry", () => {
+  const geometry = buildConductionGeometry(CONDUCTION_DATA);
+
+  it("da una geometría con los atributos del pulso y las dos sístoles", () => {
+    const count = geometry.getAttribute("position").count;
+    expect(count).toBeGreaterThan(0);
+    expect(geometry.getAttribute(PROGRESS_ATTRIBUTE).count).toBe(count);
+    expect(geometry.getAttribute(STRUCTURE_ATTRIBUTE).count).toBe(count);
+    expect(motionSlots(geometry)).toEqual({ ventricles: 0, atria: 1, openVentricles: null });
+    expect(geometry.morphAttributes.position).toHaveLength(2);
+  });
+
+  it("los vértices quedan en coordenadas de la escena, pegados a su trayecto", () => {
     const position = geometry.getAttribute("position");
-    const pivot = CONDUCTION_DATA.pivots.LeftVentricle;
-    const world = [
-      position.getX(0) + pivot[0],
-      position.getY(0) + pivot[1],
-      position.getZ(0) + pivot[2],
-    ];
+    const world = [position.getX(0), position.getY(0), position.getZ(0)];
     const all = CONDUCTION_STRUCTURES.flatMap((s) =>
-      CONDUCTION_DATA.structures[s].paths
-        .filter((p) => p.chamber === "LeftVentricle")
-        .flatMap((p) => p.points)
+      CONDUCTION_DATA.structures[s].paths.flatMap((p) => p.points)
     );
     const nearest = Math.min(...all.map((p) => distanceMm(p, world)));
     expect(nearest).toBeLessThan(1.0);

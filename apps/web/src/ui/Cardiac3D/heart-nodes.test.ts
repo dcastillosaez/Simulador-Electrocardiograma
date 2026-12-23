@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { HEART_NODE_NAMES, bindHeartNodes } from "./heart-nodes";
+import {
+  HEART_NODE_NAMES,
+  bindBloodNodes,
+  bindHeartNodes,
+  bloodNodeName,
+} from "./heart-nodes";
 
 /** Un árbol mínimo con la misma forma que expone Three.js. No se usa un
  * `Object3D` real: el binding solo recorre `name` e `children`, y traer
  * Three.js entero a un test de recorrido de árbol lo haría más lento sin
  * comprobar nada más. */
 function node(name: string, children: unknown[] = []) {
-  return { name, children, scale: { x: 1, y: 1, z: 1 } };
+  return { name, children };
 }
 
 function fullHeart() {
@@ -58,5 +63,23 @@ describe("bindHeartNodes", () => {
     const nodes = bindHeartNodes(conExtras as never);
 
     expect(Object.keys(nodes)).toHaveLength(HEART_NODE_NAMES.length);
+  });
+});
+
+describe("bindBloodNodes", () => {
+  it("encuentra la sangre de cada estructura, con la clave de su pared", () => {
+    const root = node("Heart", [
+      ...HEART_NODE_NAMES.map((name) => node(name)),
+      ...HEART_NODE_NAMES.map((name) => node(bloodNodeName(name))),
+    ]);
+
+    const blood = bindBloodNodes(root as never);
+
+    expect(blood.LeftVentricle.name).toBe("BloodLeftVentricle");
+    expect(Object.keys(blood).sort()).toEqual([...HEART_NODE_NAMES].sort());
+  });
+
+  it("un modelo de paredes sin sangre se rechaza diciendo qué falta", () => {
+    expect(() => bindBloodNodes(fullHeart() as never)).toThrow(/BloodLeftVentricle/);
   });
 });

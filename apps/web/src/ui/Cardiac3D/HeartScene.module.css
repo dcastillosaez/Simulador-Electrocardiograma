@@ -196,6 +196,14 @@
   background: var(--text-primary);
 }
 
+/* El volumen de los ventrículos. Mismo carril que las válvulas, en el rojo de la
+   sangre, que pone el componente para que sea el mismo del modelo. */
+.bloodFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .valveState {
   font-family: var(--font-mono);
 }
@@ -229,8 +237,8 @@
     justify-content: flex-start;
   }
 
-  /* La botonera es un `fieldset` de seis opciones en línea: sin permitirle
-     partir, se sale del marco y las tres últimas vistas quedan fuera. */
+  /* La botonera es un `fieldset` de siete opciones en línea: sin permitirle
+     partir, en los marcos más estrechos las últimas vistas quedan fuera. */
   .presets fieldset {
     flex-wrap: wrap;
   }
@@ -240,7 +248,7 @@
    columna de mandos y del mismo tamaño que la atribución: es una nota que se
    tiene que poder leer, no un aviso que tape el corazón. */
 .didactic {
-  max-width: 28ch;
+  max-width: 21rem;
   margin: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);

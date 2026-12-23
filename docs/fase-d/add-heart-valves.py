@@ -1,4 +1,4 @@
-"""Añade las cuatro válvulas a `apps/web/public/models/heart.glb`.
+"""Añade las cuatro válvulas a los moldes de `docs/fase-d/heart-casts.glb`.
 
 Las once valvas y velos que forman la tricúspide, la mitral, la aórtica y la
 pulmonar están en BodyParts3D como conceptos propios, pero `build-heart-model.py`
@@ -60,7 +60,7 @@ import trimesh
 from scipy.spatial import cKDTree
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MODEL = REPO_ROOT / "apps" / "web" / "public" / "models" / "heart.glb"
+MODEL = REPO_ROOT / "docs" / "fase-d" / "heart-casts.glb"
 MESH_ARCHIVE = "isa_BP3D_4.0_obj_99.zip"
 ELEMENT_MAPS = ("partof_element_parts.txt", "isa_element_parts.txt")
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HEART_NODE_NAMES } from "./heart-nodes";
 import {
   APPEARANCE,
+  BLOOD_APPEARANCE,
   GHOST_OPACITY,
   HEART_GROUPS,
   VALVE_APPEARANCE,
@@ -47,6 +48,31 @@ describe("APPEARANCE", () => {
   });
 });
 
+describe("BLOOD_APPEARANCE", () => {
+  const canales = (color: number) => [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+
+  it("pinta de rojo la sangre del lado izquierdo y de azul la del derecho", () => {
+    for (const tono of Object.values(BLOOD_APPEARANCE.systemic)) {
+      const [r, , b] = canales(tono);
+      expect(r).toBeGreaterThan(b);
+    }
+    for (const tono of Object.values(BLOOD_APPEARANCE.pulmonary)) {
+      const [r, , b] = canales(tono);
+      expect(b).toBeGreaterThan(r);
+    }
+  });
+
+  it("la pared no lleva el color de su sangre: es otra materia", () => {
+    for (const name of HEART_NODE_NAMES) {
+      const { color, circuit } = APPEARANCE[name];
+      expect(color).not.toBe(BLOOD_APPEARANCE[circuit].fluid);
+    }
+    // El ventrículo derecho es músculo, no una bolsa azul.
+    const [r, , b] = canales(APPEARANCE.RightVentricle.color);
+    expect(r).toBeGreaterThan(b);
+  });
+});
+
 describe("VALVE_APPEARANCE", () => {
   it("saca las válvulas de las dos familias de color", () => {
     // Una valva no es sangre: es tejido fibroso, y en un corazón abierto se ve
@@ -79,19 +105,9 @@ describe("VALVE_APPEARANCE", () => {
 
 describe("nodesInGroup", () => {
   it("reparte las estructuras anatómicas entre los grupos, sin solapes", () => {
-    // El miocardio queda fuera: es geometría sintetizada con su propio
-    // interruptor, no una alternativa a las cámaras.
     const all = HEART_GROUPS.flatMap((group) => nodesInGroup(group));
-    const anatomicas = HEART_NODE_NAMES.filter((name) => name !== "Myocardium");
-    expect(all).toHaveLength(anatomicas.length);
-    expect(new Set(all).size).toBe(anatomicas.length);
-    expect(all).not.toContain("Myocardium");
-  });
-
-  it("el miocardio tiene su propio grupo, fuera de los que se aíslan", () => {
-    expect(APPEARANCE.Myocardium.group).toBe("myocardium");
-    expect(HEART_GROUPS as readonly string[]).not.toContain("myocardium");
-    expect(nodesInGroup("myocardium")).toEqual(["Myocardium"]);
+    expect(all).toHaveLength(HEART_NODE_NAMES.length);
+    expect(new Set(all).size).toBe(HEART_NODE_NAMES.length);
   });
 
   it("agrupa los dos ventrículos juntos", () => {

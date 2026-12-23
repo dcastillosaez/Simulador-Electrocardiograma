@@ -14,6 +14,8 @@ export const CAMERA_PRESETS = {
   right: [-1, 0, 0],
   superior: [0, 1, 0],
   inferior: [0, -1, 0],
+  // De frente al corte de cuatro cámaras (`heart-cut.ts`).
+  fourChamber: [0.1893, 0.9439, 0.2708],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 export type CameraPreset = keyof typeof CAMERA_PRESETS;
@@ -28,7 +30,11 @@ export type CameraPreset = keyof typeof CAMERA_PRESETS;
  * 0,001 para que la orientación no degenerara, y con eso *no* degeneraba pero
  * quedaba indefinida: el corazón salía girado en diagonal, distinto según el
  * redondeo. Y una silueta girada ocupa en vertical hasta su diagonal, así que
- * además se salía del encuadre. */
+ * además se salía del encuadre.
+ *
+ * En la de cuatro cámaras, arriba es la base del corazón y abajo la punta: las
+ * aurículas encima de los ventrículos y el lado izquierdo del paciente a la
+ * derecha, como en cualquier lámina. */
 export const CAMERA_UP = {
   anterior: [0, 1, 0],
   posterior: [0, 1, 0],
@@ -36,6 +42,7 @@ export const CAMERA_UP = {
   right: [0, 1, 0],
   superior: [0, 0, 1],
   inferior: [0, 0, 1],
+  fourChamber: [-0.5037, 0.3303, -0.7993],
 } as const satisfies Record<CameraPreset, readonly [number, number, number]>;
 
 export const DEFAULT_PRESET: CameraPreset = "anterior";
@@ -44,16 +51,12 @@ export const DEFAULT_PRESET: CameraPreset = "anterior";
  * el `fov` que `HeartScene` le pasa a la cámara: de ahí sale la distancia. */
 export const CAMERA_FOV_DEG = 35;
 
-/** Media caja del modelo en cada eje, medida sobre `heart.glb` con las
- * transformaciones de nodo aplicadas. El conjunto se normaliza a altura 1 y se
- * centra en el origen, así que llega a ±0,5 en Y.
- *
- * Cuidado al remedirlo: los nodos del GLB llevan su transformación en
- * `matrix`, no en `translation`. Leer solo `translation` deja las nueve mallas
- * apiladas en el origen y sale una caja mucho menor. */
-export const MODEL_HALF_EXTENTS = { x: 0.317, y: 0.5, z: 0.278 } as const;
+/** Media caja del modelo en cada eje, medida sobre `heart.glb`. La escala viene
+ * de los moldes de la fuente, normalizados a altura 1; las paredes le añaden su
+ * grosor por fuera. */
+export const MODEL_HALF_EXTENTS = { x: 0.325, y: 0.513, z: 0.302 } as const;
 
-/** Radio de la esfera que envuelve el modelo: 0,654, la diagonal de esa caja.
+/** Radio de la esfera que envuelve el modelo: 0,678, la diagonal de esa caja.
  *
  * Ya no se usa para encuadrar —para eso está la silueta de cada vista— pero
  * sigue siendo el suelo del zoom: por dentro de esa esfera la cámara puede
@@ -76,35 +79,40 @@ const HALF_FOV_RAD = (CAMERA_FOV_DEG / 2) * (Math.PI / 180);
 /** Mitad de la silueta que presenta el modelo en una vista, separada en sus
  * dos ejes de pantalla, en unidades de escena.
  *
- * Las seis vistas miran por un eje, así que la silueta es la cara de la caja
- * perpendicular a ese eje y no hace falta proyectar nada: mirando de frente se
- * ve el alzado (0,317 × 0,5) y desde arriba la planta (0,317 × 0,278), que es
- * bastante más pequeña.
+ * Es la proyección de la caja sobre cada eje de la pantalla. En las seis vistas
+ * que miran por un eje coincide con la cara perpendicular: de frente se ve el
+ * alzado (0,325 × 0,513) y desde arriba la planta, que es bastante más pequeña.
  *
  * Vertical y horizontal van por separado porque el encuadre las trata
  * distinto: el `fov` de una cámara en perspectiva es el vertical, y el
  * horizontal sale de multiplicarlo por la proporción del lienzo. Mientras el
  * panel fue una franja apaisada bastaba con la mayor de las dos —el ancho
- * sobraba siempre—; con el marco alto que ocupa el sobrante del ECG ya no.
- *
- * Esto solo vale porque `CAMERA_UP` alinea los ejes de pantalla con los del
- * modelo. Con una orientación cualquiera la silueta sale girada y llega a
- * ocupar su diagonal, que es bastante más. */
+ * sobraba siempre—; con el marco alto que ocupa el sobrante del ECG ya no. */
 export function silhouetteHalfExtents(preset: CameraPreset): {
   up: number;
   right: number;
 } {
-  const { x: hx, y: hy, z: hz } = MODEL_HALF_EXTENTS;
-  switch (viewAxis(preset)) {
-    // Vistas superior e inferior: `CAMERA_UP` pone el frente del paciente
-    // hacia arriba, así que la pantalla es Z arriba y X a la derecha.
-    case "y":
-      return { up: hz, right: hx };
-    case "x":
-      return { up: hy, right: hz };
-    default:
-      return { up: hy, right: hx };
-  }
+  if (preset === "fourChamber") return FOUR_CHAMBER_SECTION;
+  const up = CAMERA_UP[preset];
+  const [dx, dy, dz] = CAMERA_PRESETS[preset];
+  const [ux, uy, uz] = up;
+  return {
+    up: projectedHalfExtent(up),
+    right: projectedHalfExtent([uy * dz - uz * dy, uz * dx - ux * dz, ux * dy - uy * dx]),
+  };
+}
+
+/** Media extensión de la sección de cuatro cámaras y su altura sobre el centro,
+ * medidas en `heart.glb`. Esa vista no encuadra el corazón sino el corte, que es
+ * lo que tiene delante: la mitad de encima se ha quitado. */
+const FOUR_CHAMBER_SECTION = { up: 0.365, right: 0.295 } as const;
+const FOUR_CHAMBER_DEPTH = 0.055;
+
+/** Lo que ocupa la caja del modelo a lo largo de una dirección. */
+function projectedHalfExtent(axis: readonly [number, number, number]): number {
+  const { x, y, z } = MODEL_HALF_EXTENTS;
+  const length = Math.hypot(...axis);
+  return (Math.abs(axis[0]) * x + Math.abs(axis[1]) * y + Math.abs(axis[2]) * z) / length;
 }
 
 /** La mayor de las dos semiextensiones de la silueta. Sigue siendo lo que
@@ -131,17 +139,6 @@ export function framingRadius(preset: CameraPreset, aspect: number): number {
   return Math.max(up, right / Math.min(aspect, 1));
 }
 
-/** Eje del modelo por el que mira esa vista. */
-function viewAxis(preset: CameraPreset): "x" | "y" | "z" {
-  const [x, y, z] = CAMERA_PRESETS[preset];
-  const ax = Math.abs(x);
-  const ay = Math.abs(y);
-  const az = Math.abs(z);
-  if (ay >= ax && ay >= az) return "y";
-  if (ax >= az) return "x";
-  return "z";
-}
-
 /** Media profundidad del modelo en la dirección de la mirada.
  *
  * Hace falta porque la proyección es en perspectiva y no ortográfica: lo que
@@ -154,7 +151,8 @@ function viewAxis(preset: CameraPreset): "x" | "y" | "z" {
  * plano central el modelo se salía del panel un 29% — comprobado proyectando
  * las esquinas de las nueve mallas a coordenadas de pantalla. */
 export function viewDepth(preset: CameraPreset): number {
-  return MODEL_HALF_EXTENTS[viewAxis(preset)];
+  if (preset === "fourChamber") return FOUR_CHAMBER_DEPTH;
+  return projectedHalfExtent(CAMERA_PRESETS[preset]);
 }
 
 /** Distancia de la cámara para esa vista.
@@ -165,11 +163,11 @@ export function viewDepth(preset: CameraPreset): number {
  * al borde del encuadre es siempre una de las cuatro de esa cara.
  *
  * Sustituye a encajar la esfera envolvente, que daba una distancia única de
- * 2,17 para las seis vistas y dejaba el corazón pequeño con los lados vacíos,
+ * 2,17 para todas las vistas y dejaba el corazón pequeño con los lados vacíos,
  * sobre todo desde arriba, donde su silueta mide la mitad.
  *
  * El precio de encuadrar ajustado: orbitando lejos del preset el modelo puede
- * salirse por los bordes. Se arregla con la rueda, y a cambio las seis vistas
+ * salirse por los bordes. Se arregla con la rueda, y a cambio las vistas
  * nombradas —que es como se usa esto— llenan el panel. */
 export function presetDistance(preset: CameraPreset, aspect = 1): number {
   return (
@@ -187,8 +185,16 @@ export const MIN_ZOOM_DISTANCE = MODEL_BOUNDING_RADIUS * 1.05;
 export const MAX_ZOOM_DISTANCE =
   Math.max(...(Object.keys(CAMERA_PRESETS) as CameraPreset[]).map(presetDistance)) * 3;
 
+/** El punto al que mira cada vista: el centro del corazón. La de cuatro cámaras
+ * mira algo más abajo, para que la punta quede por encima de los mandos. */
+export function presetTarget(preset: CameraPreset): [number, number, number] {
+  if (preset !== "fourChamber") return [0, 0, 0];
+  const [x, y, z] = CAMERA_UP.fourChamber;
+  return [-0.06 * x, -0.06 * y, -0.06 * z];
+}
+
 /** Posición de la cámara para esa vista. La dirección se normaliza antes de
- * escalarla, para que la distancia sea exactamente la calculada. */
+ * escalarla, para que la distancia al objetivo sea exactamente la calculada. */
 export function presetPosition(
   preset: CameraPreset,
   aspect = 1
@@ -196,5 +202,6 @@ export function presetPosition(
   const [x, y, z] = CAMERA_PRESETS[preset];
   const length = Math.hypot(x, y, z);
   const distance = presetDistance(preset, aspect) / length;
-  return [x * distance, y * distance, z * distance];
+  const [tx, ty, tz] = presetTarget(preset);
+  return [tx + x * distance, ty + y * distance, tz + z * distance];
 }

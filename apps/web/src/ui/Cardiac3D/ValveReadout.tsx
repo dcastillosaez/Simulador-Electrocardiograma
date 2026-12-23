@@ -10,7 +10,8 @@ import {
 import type { ValvePhase, ValveTimeline } from "../../cardiac/valve-timeline";
 import type { CardiacTimeline } from "../../cardiac/cardiac-timeline";
 import type { HeartStateValues } from "./useCardiacTimeline";
-import { excursionFor, ventricularFlow } from "./chamber-excursion";
+import type { VolumeTimeline } from "../../cardiac/volume-timeline";
+import { cardiacMotionAt } from "./cardiac-motion";
 
 /** Los dos elementos que hay que escribir por válvula. */
 export interface ValveHandle {
@@ -53,9 +54,23 @@ export interface ValveReadoutProps {
    * la mitral sale de ahí, así que el panel la necesita por el mismo motivo
    * que el modelo: para no decir una cosa mientras la escena enseña otra. */
   timeline: MutableRefObject<CardiacTimeline>;
+  volumes: MutableRefObject<VolumeTimeline>;
   heartState: HeartStateValues | null;
   phaseRef: RefObject<HTMLElement | null>;
   handles: MutableRefObject<ValveHandles>;
+  /** La fila del volumen ventricular. */
+  volumeHandle: MutableRefObject<ValveHandle>;
+}
+
+/** Cuánto queda en los ventrículos, sobre el lleno de referencia. En porcentaje
+ * y no en mililitros: los mililitros del paciente los publica la farmacología, y
+ * los del modelo anatómico son otros. */
+export function volumeLabel(volume: number): string {
+  return `${Math.round(volume * 100)} %`;
+}
+
+function write(node: HTMLElement | null, text: string): void {
+  if (node && node.textContent !== text) node.textContent = text;
 }
 
 /** Mantiene al día el estado escrito de las cuatro válvulas.
@@ -79,9 +94,11 @@ export function ValveReadout({
   heartStates,
   valves,
   timeline,
+  volumes,
   heartState: latestHeartState,
   phaseRef,
   handles,
+  volumeHandle,
 }: ValveReadoutProps) {
   useFrame(() => {
     const tS = clock.timeS;
@@ -97,15 +114,18 @@ export function ValveReadout({
       phaseNode.textContent = phaseLabel;
     }
 
-    const atria = excursionFor("atria", tS, timeline.current, heartState);
+    const motion = cardiacMotionAt(tS, timeline.current, volumes.current, heartState);
     const aperture = {
-      atrioventricular: valves.current.apertureAt("atrioventricular", tS, atria),
-      semilunar: valves.current.apertureAt(
-        "semilunar",
-        tS,
-        ventricularFlow(tS, timeline.current, heartState)
-      ),
+      atrioventricular: valves.current.apertureAt("atrioventricular", tS, motion.pose.atria),
+      semilunar: valves.current.apertureAt("semilunar", tS, motion.outflow),
     };
+
+    const { fill, state } = volumeHandle.current;
+    if (fill) {
+      const width = `${Math.round(motion.volume * 100)}%`;
+      if (fill.style.width !== width) fill.style.width = width;
+    }
+    write(state, volumeLabel(motion.volume));
 
     for (const valve of VALVE_ORDER) {
       const handle = handles.current[valve];

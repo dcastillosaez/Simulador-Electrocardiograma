@@ -5,13 +5,13 @@ modela, y el proyecto ya decidió no inventar geometría anatómica a mano. Este
 script lo **calcula** sobre las superficies que sí existen, igual que
 `docs/fase-d/add-heart-valves.py` calcula las poses de las valvas:
 
-- El endocardio ya existe: las cavidades de BodyParts3D son moldes de la sangre
-  que contienen, y su superficie es esa capa. Purkinje y las ramas se apoyan en
-  ella, un milímetro por fuera del molde, que es donde está el subendocardio.
-- Las aurículas traen su pared (una cáscara de unos 2 mm). Las vías auriculares
-  y los dos nodos se colocan dentro de esa pared, a 1 mm del molde.
-- La región septal sale de donde los dos moldes ventriculares están más
-  próximos. No se añade tabique: el haz de His cruza por ese hueco.
+- El endocardio es la superficie de la sangre de cada cámara (`Blood…` en el
+  modelo). Purkinje y las ramas se apoyan en ella, algo más de un milímetro
+  hacia dentro del músculo, que es donde está el subendocardio.
+- Las vías auriculares y los dos nodos van dentro de la pared auricular, a 1 mm
+  de la sangre.
+- La región septal sale de donde las dos cavidades ventriculares están más
+  próximas: el haz de His cruza por ahí.
 - Los recorridos sobre una superficie son geodésicas (Dijkstra sobre la malla
   subdividida), no líneas rectas, porque una recta atravesaría la cavidad.
 - La red de Purkinje es un árbol de caminos mínimos desde las ramas hasta
@@ -23,26 +23,19 @@ con la aurícula, anillo tricuspídeo, región septal, músculos papilares— sa
 la geometría. El trazado de las vías auriculares y de Purkinje es un esquema
 didáctico: no reconstruye fibras reales, y la interfaz lo dice.
 
-**Deformación.** Cada estructura se asigna a la cámara que la contiene y en el
-cliente cuelga de un grupo con el pivote de esa cámara y su misma fila de
-`DEFORMATION`. Los pivotes de los nodos del `.glb` difieren (31 mm entre los dos
-ventrículos) y, con el mismo factor, dos pivotes distintos producen
-desplazamientos distintos: un único grupo ventricular se habría separado de uno
-de los dos moldes en cada latido. Las uniones entre cámaras —nodo AV con His,
-His con la rama derecha— sí se separan un poco; aquí se miden en la excursión
-máxima y el cliente las fija en un test.
+**Deformación.** Los trayectos se mueven con el campo del corazón
+(`docs/fase-i/chambers_motion.py`, exportado en `heart-motion.json`), el mismo
+que mueve la pared que los contiene. No hay un grupo por cámara ni uniones que
+puedan abrirse: un punto del espacio solo tiene un desplazamiento.
 
-**Validación.** Se valida contra dos pieles y en siete puntos del ciclo,
-deformando mallas y trayectos con la misma cuenta que hace `applyExcursion` en
-la GPU, y se comprueba la curva que dibuja el cliente (Catmull-Rom centrípeta),
-no solo los puntos exportados:
+**Validación.** En siete posturas del ciclo, deformando pared, sangre y
+trayectos con esa cuenta, y sobre la curva que dibuja el cliente (Catmull-Rom
+centrípeta con su tubo), no solo los puntos exportados:
 
-- Piel del órgano con miocardio: ningún punto de ningún trayecto se ve desde
-  fuera (rayos en 42 direcciones), y ninguno queda a menos de su radio de tubo
-  de una superficie, de modo que el tubo entero queda del mismo lado.
-- Piel por defecto, sin miocardio: Purkinje queda a una distancia acotada del
-  endocardio —el molde de su ventrículo— y nunca dentro de él; las estructuras
-  auriculares siguen escondidas en la pared.
+- Por fuera: ningún punto de ningún trayecto asoma del órgano (rayos en 42
+  direcciones).
+- Por dentro: las ramas y Purkinje quedan en el músculo, a una distancia acotada
+  del endocardio, y nunca en la sangre.
 
 Uso:
 
@@ -62,7 +55,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import struct
 import sys
 from pathlib import Path
 
@@ -74,6 +66,12 @@ from scipy.spatial import cKDTree
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODEL = REPO_ROOT / "apps" / "web" / "public" / "models" / "heart.glb"
+CASTS = REPO_ROOT / "docs" / "fase-d" / "heart-casts.glb"
+"""Los moldes de la fuente. De ellos solo se toman los músculos papilares, que en
+el modelo final son parte de la pared y no una pieza suelta."""
+MOTION = (
+    REPO_ROOT / "apps" / "web" / "src" / "ui" / "Cardiac3D" / "motion" / "heart-motion.json"
+)
 OUTPUT = (
     REPO_ROOT
     / "apps"
@@ -85,7 +83,11 @@ OUTPUT = (
     / "conduction-paths.json"
 )
 
-FORMAT_VERSION = 1
+sys.path.insert(0, str(REPO_ROOT / "docs" / "fase-i"))
+from chambers_geometry import read_glb_raw  # noqa: E402
+from chambers_motion import MotionField  # noqa: E402
+
+FORMAT_VERSION = 2
 SEED = 20261105
 """Semilla de la red de Purkinje. Cambiarla cambia la red: es un dato más del
 fichero y viaja dentro de él."""
@@ -97,21 +99,20 @@ que mide en milímetros una unidad de escena."""
 # --------------------------------------------------------------- geometría ----
 
 SUBDIVIDE_MM = 1.5
-"""Arista máxima de la malla sobre la que se trazan las geodésicas. Los moldes
-ventriculares traen aristas de unos 6 mm, demasiado para un camino que tiene
-que pegarse a la superficie."""
+"""Arista máxima de la malla sobre la que se trazan las geodésicas: un camino que
+tiene que pegarse a la superficie necesita más vértices que un dibujo."""
 
 SAMPLE_MM = 1.0
 """Separación de los puntos exportados. El cliente pasa una Catmull-Rom por
 ellos; a esta distancia la curva y la poligonal no se separan ni una décima."""
 
 ATRIAL_DEPTH_MM = 1.0
-"""Profundidad de las vías auriculares dentro de la pared, medida desde el molde
-de sangre. La pared mide 1,9 mm en la aurícula izquierda y 2,1 en la derecha
-(`docs/fase-d/miocardio-y-fuente.md`)."""
+"""Profundidad de las vías auriculares dentro de la pared, que mide unos 2 mm
+(`docs/fase-i/camaras-huecas.md`), medida desde la sangre."""
 
-VENTRICULAR_OFFSET_MM = 1.2
-"""Distancia de ramas y Purkinje al molde ventricular: subendocardio."""
+VENTRICULAR_OFFSET_MM = 1.4
+"""Distancia de ramas y Purkinje a la sangre: subendocardio. La superficie de la
+sangre se dibuja 0,3 mm por dentro del endocardio."""
 
 RADIUS_MM = {
     "sa_node": 0.6,
@@ -139,108 +140,54 @@ BASAL_EXCLUSION_MM = 8.0
 """Purkinje no llega al anillo de las válvulas: los puntos de destino se toman a
 más de esta distancia de los anillos."""
 
-PURKINJE_ENDOCARDIUM_MAX_MM = 2.0
+PURKINJE_ENDOCARDIUM_MAX_MM = 2.6
 """Distancia máxima admitida entre Purkinje y el endocardio en cualquier punto
 del ciclo. La cota mínima es el radio del tubo: por debajo, el tubo tocaría el
 molde."""
 
 # ---------------------------------------------------------- deformación ----
 
-DEFORMATION = {
-    # Copia de `HeartAnimator.ts`. Se repite y no se lee porque aquel fichero es
-    # TypeScript; si divergen, la validación deja de validar lo que se ve, y por
-    # eso el test del cliente comprueba que las filas de la conducción son las
-    # de su cámara.
-    "LeftVentricle": ("ventricles", -0.04, 0.04),
-    "RightVentricle": ("ventricles", -0.04, 0.04),
-    "LeftAtrium": ("atria", -0.02, 0.02),
-    "RightAtrium": ("atria", -0.02, 0.02),
-    "Aorta": ("ventricles", 0.004, 0.008),
-    "PulmonaryArtery": ("ventricles", 0.004, 0.008),
-    "PulmonaryVeins": ("atria", 0.002, 0.004),
-    "SuperiorVenaCava": ("atria", 0.002, 0.004),
-    "InferiorVenaCava": ("atria", 0.002, 0.004),
-    "Myocardium": ("ventricles", -0.03, 0.03),
-}
-
-SKIN_ORGAN = (
-    "Myocardium",
-    "Aorta",
-    "PulmonaryArtery",
-    "LeftAtrium",
-    "RightAtrium",
-    "PulmonaryVeins",
-    "SuperiorVenaCava",
-    "InferiorVenaCava",
-)
-SKIN_DEFAULT_VIEW = (
-    "LeftVentricle",
-    "RightVentricle",
-    "Aorta",
-    "PulmonaryArtery",
-    "LeftAtrium",
-    "RightAtrium",
-    "PulmonaryVeins",
-    "SuperiorVenaCava",
-    "InferiorVenaCava",
-)
-"""Las mismas dos pieles que `add-heart-valves.py`: el órgano con su miocardio y
-lo que se ve por defecto sin él."""
+CHAMBERS = ("LeftVentricle", "RightVentricle", "LeftAtrium", "RightAtrium")
+STRUCTURES = (*CHAMBERS, "Aorta", "PulmonaryArtery", "PulmonaryVeins", "SuperiorVenaCava",
+              "InferiorVenaCava")
 
 ESCAPE_DIRECTIONS = 42
 
 
+CYCLE_POINTS = [
+    # (aurículas, ventrículos), en contracción: 0 en reposo, 1 en la sístole
+    # normal. Los dos extremos por separado —que es como ocurren— y el camino.
+    (0.4, 0.0),
+    (1.0, 0.0),
+    (0.5, 0.05),
+    (0.0, 0.35),
+    (0.0, 0.75),
+    (0.0, 1.0),
+    (0.0, 0.5),
+]
+"""Siete posturas de un ciclo normal."""
+
+
 def cycle_points() -> list[tuple[float, float]]:
-    """Siete puntos de un ciclo normal, como pareja (aurículas, ventrículos).
-
-    Se calculan con la misma curva que el cliente (`contraction-curve.ts`):
-    coseno alzado por tramos con el pico al 45 % de la ventana. El latido es el
-    del catálogo a 70 lpm: sístole auricular de 110 ms desde el inicio de la P,
-    QRS 160 ms después y sístole ventricular del 40 % del RR. Los siete
-    instantes incluyen el pico auricular con el ventrículo en reposo y el pico
-    ventricular con la aurícula en reposo, que son los dos extremos en que más
-    se separan los grupos.
-    """
-    rr = 60.0 / 70.0
-    atrial = (0.0, 0.11)
-    ventricular = (0.16, 0.16 + 0.4 * rr)
-
-    def excursion(window: tuple[float, float], t: float) -> float:
-        start, end = window
-        if t <= start or t >= end:
-            return 0.0
-        peak = start + 0.45 * (end - start)
-        if t <= peak:
-            return 0.5 * (1 - np.cos(np.pi * (t - start) / (peak - start)))
-        return 0.5 * (1 + np.cos(np.pi * (t - peak) / (end - peak)))
-
-    instants = [
-        atrial[0] + fraction * (atrial[1] - atrial[0]) for fraction in (0.2, 0.45, 0.8)
-    ] + [
-        ventricular[0] + fraction * (ventricular[1] - ventricular[0])
-        for fraction in (0.15, 0.45, 0.7, 0.9)
-    ]
-    return [
-        (round(excursion(atrial, t), 4), round(excursion(ventricular, t), 4))
-        for t in instants
-    ]
+    return list(CYCLE_POINTS)
 
 
 # --------------------------------------------------------------- lectura ----
 
 
-def read_pivots(path: Path) -> dict[str, np.ndarray]:
-    """El origen de cada nodo del `.glb`, que es el pivote de su escala."""
-    data = path.read_bytes()
-    length = struct.unpack("<I", data[12:16])[0]
-    document = json.loads(data[20 : 20 + length])
-    pivots: dict[str, np.ndarray] = {}
-    for node in document["nodes"]:
-        if "matrix" in node:
-            pivots[node["name"]] = np.array(node["matrix"][12:15], dtype=float)
-        else:
-            pivots[node["name"]] = np.array(node.get("translation", [0, 0, 0]), dtype=float)
-    return pivots
+def read_model(path: Path) -> tuple[dict[str, trimesh.Trimesh], dict[str, trimesh.Trimesh]]:
+    """La superficie de la sangre y la pared de cada estructura, en unidades de
+    escena. De la sangre, solo lo que toca pared: las caras que separan una
+    cámara de la siguiente están en mitad de un orificio, y ningún trayecto
+    puede cruzarlo."""
+    raw = read_glb_raw(path)
+    blood, walls = {}, {}
+    for name in STRUCTURES:
+        node = raw[f"Blood{name}"]
+        faces = node["faces"][: node["extras"]["wallIndexCount"] // 3]
+        blood[name] = trimesh.Trimesh(node["position"], faces, process=True)
+        walls[name] = trimesh.Trimesh(raw[name]["position"], raw[name]["faces"], process=True)
+    return blood, walls
 
 
 def read_nodes(path: Path) -> dict[str, trimesh.Trimesh]:
@@ -255,20 +202,35 @@ def read_nodes(path: Path) -> dict[str, trimesh.Trimesh]:
 
 
 def cavity(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
-    """El molde de sangre de una cámara: su componente de más volumen.
-
-    En los ventrículos es la cavidad; los otros componentes son músculos
-    papilares. En las aurículas el componente con más vértices es la pared,
-    una cáscara de dos superficies que encierra poco volumen, y la cavidad es
-    el de más volumen."""
-    parts = [p for p in mesh.split(only_watertight=False) if len(p.vertices) > 100]
-    return max(parts, key=lambda p: abs(p.volume))
+    """La pieza principal de una superficie, sin las motas que deja el reparto
+    de la luz entre estructuras vecinas."""
+    parts = mesh.split(only_watertight=False)
+    return max(parts, key=lambda p: len(p.faces))
 
 
 def papillary_muscles(mesh: trimesh.Trimesh) -> list[trimesh.Trimesh]:
     parts = [p for p in mesh.split(only_watertight=False) if len(p.vertices) > 100]
     main = max(parts, key=lambda p: abs(p.volume))
     return [p for p in parts if p is not main]
+
+
+def lined(mesh: trimesh.Trimesh, walls: list[trimesh.Trimesh], depth_mm: float) -> trimesh.Trimesh:
+    """La parte de la superficie de la sangre que tiene pared detrás.
+
+    En el borde de un orificio la sangre de la aurícula acaba donde empieza la del
+    ventrículo, y queda una franja sin músculo. Un trayecto que la cruzase iría
+    por el aire, colgado de la válvula."""
+    vertices, faces = trimesh.remesh.subdivide_to_size(
+        mesh.vertices, mesh.faces, max_edge=SUBDIVIDE_MM / MM_PER_UNIT
+    )
+    fine = trimesh.Trimesh(vertices, faces, process=True)
+    probe = np.asarray(fine.vertices) + np.asarray(fine.vertex_normals) * (depth_mm / MM_PER_UNIT)
+    backed = np.zeros(len(probe), dtype=bool)
+    for wall in walls:
+        backed |= wall.contains(probe)
+    fine.update_faces(backed[fine.faces].all(axis=1))
+    fine.remove_unreferenced_vertices()
+    return cavity(fine)
 
 
 # ------------------------------------------------------------- superficie ----
@@ -319,8 +281,8 @@ class Surface:
 
     def offset(self, indices: list[int], distance_mm: float) -> np.ndarray:
         """Los vértices del camino desplazados por su normal hacia fuera del
-        molde. Los moldes salen de BodyParts3D con las normales hacia fuera
-        (volumen positivo), que es lo que da el signo."""
+        molde. La superficie de la sangre lleva las normales hacia fuera, que es lo
+        que da el signo."""
         idx = np.asarray(indices)
         return self.vertices[idx] + self.normals[idx] * (distance_mm / MM_PER_UNIT)
 
@@ -388,7 +350,7 @@ def surface_path(
 
 def contact_points(a: np.ndarray, b: np.ndarray, within_mm: float) -> np.ndarray:
     """Puntos de `a` a menos de `within_mm` de `b`, contados desde la distancia
-    mínima entre las dos: entre dos moldes de sangre siempre queda la pared, y
+    mínima entre las dos: entre dos cavidades siempre queda la pared, y
     su grosor no es el mismo en todas las uniones."""
     distance, _ = cKDTree(b).query(a)
     mm = distance * MM_PER_UNIT
@@ -478,7 +440,7 @@ conducción a lo largo del ciclo."""
 def relax(points: np.ndarray, radius_mm: float, surfaces: trimesh.Trimesh) -> np.ndarray:
     """Aparta de las superficies los puntos que quedan demasiado cerca.
 
-    Una geodésica desplazada un milímetro sobre un molde de aristas de 6 mm no
+    Una geodésica desplazada un milímetro sobre una superficie rugosa no
     queda a un milímetro de todo: en el hueco septal, junto a la aorta o donde
     el miocardio sintetizado es más fino, pasa rozando. Empujar en la dirección
     contraria a la superficie más próxima no basta en un hueco estrecho —el
@@ -542,29 +504,19 @@ def relax_curve(path: "Path3D", surfaces: trimesh.Trimesh) -> None:
 # -------------------------------------------------------------- validación ----
 
 
-def deform(points: np.ndarray, chamber: str, pivots, pose: tuple[float, float]) -> np.ndarray:
-    """La misma cuenta que `applyExcursion`: escala respecto al pivote del nodo,
-    longitudinal en Y y radial en X y Z, con el suelo de 0,5."""
-    driver, longitudinal, radial = DEFORMATION[chamber]
-    value = pose[0] if driver == "atria" else pose[1]
-    scale = np.array(
+def deform(points: np.ndarray, motion: MotionField, pose: tuple[float, float]) -> np.ndarray:
+    """La misma cuenta que hace la GPU: posición más los dos desplazamientos."""
+    atria, ventricles = pose
+    return motion.move(points * MM_PER_UNIT, ventricles, atria) / MM_PER_UNIT
+
+
+def deformed_skin(meshes, motion, pose) -> trimesh.Trimesh:
+    return trimesh.util.concatenate(
         [
-            max(0.5, 1 + radial * value),
-            max(0.5, 1 + longitudinal * value),
-            max(0.5, 1 + radial * value),
+            trimesh.Trimesh(deform(np.asarray(m.vertices), motion, pose), m.faces, process=False)
+            for m in meshes
         ]
     )
-    pivot = pivots[chamber]
-    return pivot + (points - pivot) * scale
-
-
-def deformed_skin(nodes, names, pivots, pose) -> trimesh.Trimesh:
-    meshes = []
-    for name in names:
-        mesh = nodes[name].copy()
-        mesh.vertices = deform(np.asarray(mesh.vertices), name, pivots, pose)
-        meshes.append(mesh)
-    return trimesh.util.concatenate(meshes)
 
 
 def escape_directions(count: int) -> np.ndarray:
@@ -635,98 +587,75 @@ def tube_surface(points: np.ndarray, radius_mm: float, sides: int = 6) -> np.nda
     return np.vstack(rings)
 
 
-def validate(paths: list[Path3D], nodes, pivots, casts) -> dict:
-    """Comprueba las dos pieles en los siete puntos del ciclo. Devuelve las
-    medidas; lanza si alguna condición falla."""
+def validate(paths: list[Path3D], blood, walls, motion) -> dict:
+    """Comprueba las dos caras de la pared en las siete posturas del ciclo.
+    Devuelve las medidas; lanza si alguna condición falla."""
     failures: list[str] = []
     worst = {
         "organ_visible_points": 0,
-        "purkinje_endocardium_mm": [np.inf, 0.0],
-        "atrial_visible_default_view": 0,
+        "tube_points_checked": 0,
+        "subendocardial_mm": [np.inf, 0.0],
     }
-
     samples = []
     for path in paths:
         dense = np.vstack([path.points, catmull_rom_midpoints(path.points)])
         samples.append((path, dense, tube_surface(path.points, RADIUS_MM[path.structure])))
 
+    lining = {name: cavity(blood[name]) for name in ("LeftVentricle", "RightVentricle")}
     for pose in cycle_points():
-        organ = deformed_skin(nodes, SKIN_ORGAN, pivots, pose)
-        default = deformed_skin(nodes, SKIN_DEFAULT_VIEW, pivots, pose)
-        posed_casts = {
-            name: trimesh.Trimesh(
-                deform(np.asarray(mesh.vertices), name, pivots, pose), mesh.faces
-            )
-            for name, mesh in casts.items()
-        }
-        by_chamber: dict[str, list[np.ndarray]] = {}
-        radii: dict[str, list[np.ndarray]] = {}
-        for path, dense, tube in samples:
-            posed = deform(np.vstack([dense, tube]), path.chamber, pivots, pose)
-            by_chamber.setdefault(path.structure, []).append(posed)
+        organ = deformed_skin(walls.values(), motion, pose)
+        points = np.vstack([np.vstack([dense, tube]) for _, dense, tube in samples])
+        names = np.concatenate(
+            [np.full(len(dense) + len(tube), path.structure) for path, dense, tube in samples]
+        )
+        visible = visible_from_outside(deform(points, motion, pose), organ)
+        for structure in np.unique(names[visible]):
+            count = int((visible & (names == structure)).sum())
+            failures.append(f"{pose}: {structure} asoma fuera del órgano en {count} puntos")
+        worst["organ_visible_points"] += int(visible.sum())
+        worst["tube_points_checked"] += len(points)
 
-        for structure, chunks in by_chamber.items():
-            points = np.vstack(chunks)
-            visible = visible_from_outside(points, organ)
-            if visible.any():
-                failures.append(
-                    f"{pose}: {structure} asoma fuera del órgano en {int(visible.sum())} puntos"
-                )
-            worst["organ_visible_points"] += int(visible.sum())
-            worst["tube_points_checked"] = worst.get("tube_points_checked", 0) + len(points)
-            if structure in ("sa_node", "atrial_pathways", "av_node"):
-                # Informativo, no un fallo: el haz de Bachmann es
-                # subepicárdico y cruza el surco interauricular por fuera de
-                # las dos paredes. Con el miocardio apagado se ve, igual que
-                # se ve Purkinje sobre el molde ventricular.
-                shown = visible_from_outside(points, default)
-                worst["atrial_visible_default_view"] = max(
-                    worst["atrial_visible_default_view"], int(shown.sum())
-                )
-
-        for path, dense, _ in samples:
-            if path.structure != "purkinje":
-                continue
-            posed = deform(dense, path.chamber, pivots, pose)
-            _, distance, _ = trimesh.proximity.closest_point(posed_casts[path.chamber], posed)
-            mm = distance * MM_PER_UNIT
-            low, high = worst["purkinje_endocardium_mm"]
-            worst["purkinje_endocardium_mm"] = [min(low, float(mm.min())), max(high, float(mm.max()))]
-            if mm.min() < RADIUS_MM["purkinje"] or mm.max() > PURKINJE_ENDOCARDIUM_MAX_MM:
-                failures.append(
-                    f"{pose}: Purkinje a {mm.min():.2f}-{mm.max():.2f} mm del endocardio "
-                    f"({path.chamber})"
-                )
-        print(f"  pose aurículas={pose[0]:.2f} ventrículos={pose[1]:.2f}: revisada")
+        for chamber, mesh in lining.items():
+            surface = deformed_skin([mesh], motion, pose)
+            for structure in ("left_bundle_branch", "right_bundle_branch", "purkinje"):
+                own = [d for path, d, _ in samples if path.structure == structure and path.chamber == chamber]
+                if not own:
+                    continue
+                posed = deform(np.vstack(own), motion, pose)
+                closest, distance, face = trimesh.proximity.closest_point(surface, posed)
+                mm = distance * MM_PER_UNIT
+                outward = np.einsum("ij,ij->i", posed - closest, surface.face_normals[face]) >= 0
+                low, high = worst["subendocardial_mm"]
+                if structure == "purkinje":
+                    worst["subendocardial_mm"] = [
+                        min(low, float(mm.min())), max(high, float(mm.max()))
+                    ]
+                    if mm.max() > PURKINJE_ENDOCARDIUM_MAX_MM:
+                        failures.append(f"{pose}: Purkinje a {mm.max():.2f} mm del endocardio ({chamber})")
+                if mm.min() < RADIUS_MM[structure] or not outward.all():
+                    failures.append(
+                        f"{pose}: {structure} entra en la sangre ({chamber}): {mm.min():.2f} mm, "
+                        f"{int((~outward).sum())} puntos"
+                    )
+        print(f"  postura aurículas={pose[0]:.2f} ventrículos={pose[1]:.2f}: revisada")
 
     if failures:
         for failure in failures[:40]:
             print("  MAL:", failure)
         raise SystemExit(f"la validación falló en {len(failures)} comprobaciones")
 
-    worst["purkinje_endocardium_mm"] = [round(v, 3) for v in worst["purkinje_endocardium_mm"]]
+    worst["subendocardial_mm"] = [round(v, 3) for v in worst["subendocardial_mm"]]
     return worst
-
-
-def junction_gap_mm(point: np.ndarray, a: str, b: str, pivots) -> float:
-    """Separación máxima entre dos grupos en una unión, en los siete puntos del
-    ciclo y en los dos extremos sueltos (una cámara contraída del todo y la
-    otra en reposo)."""
-    poses = cycle_points() + [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
-    gaps = [
-        np.linalg.norm(deform(point[None], a, pivots, p) - deform(point[None], b, pivots, p))
-        for p in poses
-    ]
-    return round(float(max(gaps)) * MM_PER_UNIT, 3)
 
 
 # ------------------------------------------------------------------- main ----
 
 
-def build(nodes, pivots) -> tuple[list[Path3D], dict, dict]:
+def build(nodes, walls, casts) -> tuple[list[Path3D], dict]:
     rng = np.random.default_rng(SEED)
-    ra_cavity = cavity(nodes["RightAtrium"])
-    la_cavity = cavity(nodes["LeftAtrium"])
+    atrial_walls = [walls["RightAtrium"], walls["LeftAtrium"]]
+    ra_cavity = lined(nodes["RightAtrium"], atrial_walls, ATRIAL_DEPTH_MM)
+    la_cavity = lined(nodes["LeftAtrium"], atrial_walls, ATRIAL_DEPTH_MM)
     lv_cast = cavity(nodes["LeftVentricle"])
     rv_cast = cavity(nodes["RightVentricle"])
     ra = Surface(ra_cavity, "RightAtrium")
@@ -777,7 +706,11 @@ def build(nodes, pivots) -> tuple[list[Path3D], dict, dict]:
         return smooth(resample(ra.offset(chunks, ATRIAL_DEPTH_MM), SAMPLE_MM))
 
     for waypoints in ([sa, anterior_waypoint, av], [sa, av], [sa, posterior_waypoint, av]):
-        paths.append(Path3D("atrial_pathways", "RightAtrium", atrial_route(waypoints), 0.0))
+        route = Path3D("atrial_pathways", "RightAtrium", atrial_route(waypoints), 0.0)
+        # La pared auricular es fina, y junto al surco lo es más: a una
+        # profundidad fija la vía asoma. Se aparta de sus dos caras.
+        relax_curve(route, walls["RightAtrium"])
+        paths.append(route)
 
     # Haz de Bachmann: de la aurícula derecha a la izquierda por arriba y por
     # delante, cruzando por donde las dos aurículas se tocan.
@@ -813,7 +746,7 @@ def build(nodes, pivots) -> tuple[list[Path3D], dict, dict]:
     )
     paths.append(Path3D("av_node", "RightAtrium", av_points, 0.0))
 
-    # --- Región septal: donde los dos moldes ventriculares están más cerca.
+    # --- Región septal: donde las dos cavidades ventriculares están más cerca.
     rv_tree = cKDTree(rv.vertices)
     gap, partner = rv_tree.query(lv.vertices)
     septal = gap * MM_PER_UNIT <= 6.0
@@ -836,8 +769,8 @@ def build(nodes, pivots) -> tuple[list[Path3D], dict, dict]:
             bases.append(vertices[np.argmin(distance)])
         return bases
 
-    lv_papillaries = papillary_base(nodes["LeftVentricle"], lv)
-    rv_papillaries = papillary_base(nodes["RightVentricle"], rv)
+    lv_papillaries = papillary_base(casts["LeftVentricle"], lv)
+    rv_papillaries = papillary_base(casts["RightVentricle"], rv)
     # Anterolateral: el de más Z. Posteromedial: el de menos.
     lv_papillaries.sort(key=lambda p: p[2])
     rv_anterior = max(rv_papillaries, key=lambda p: p[2])
@@ -896,10 +829,9 @@ def build(nodes, pivots) -> tuple[list[Path3D], dict, dict]:
     # Purkinje, desde el final del His. Así el pulso de un tramo sale de donde
     # terminó el anterior.
     _ = distance_offset
-    casts = {"LeftVentricle": lv_cast, "RightVentricle": rv_cast}
 
-    # Solo los trayectos ventriculares se apartan, y solo de los moldes: lo
-    # que importa es que el tubo no se meta en la sangre. De la piel exterior
+    # Los trayectos ventriculares se apartan solo de la sangre: lo que importa
+    # es que el tubo no se meta en ella. De la piel exterior
     # ya se ocupa la validación, que mira la superficie del tubo entera.
     surfaces = trimesh.util.concatenate([lv_cast, rv_cast])
     for path in paths:
@@ -909,7 +841,7 @@ def build(nodes, pivots) -> tuple[list[Path3D], dict, dict]:
     right = next(p for p in paths if p.structure == "right_bundle_branch")
     landmarks["av_his_junction"] = his.points[0].round(6).tolist()
     landmarks["his_right_bundle_junction"] = right.points[0].round(6).tolist()
-    return paths, landmarks, casts
+    return paths, landmarks
 
 
 DRIVE_GROUPS = {
@@ -927,7 +859,7 @@ tiene fuente (ver `activation-timing.yaml`), así que se les da la misma ventana
 y una sola escala de distancia, y el frente avanza continuo de una a otra."""
 
 
-def serialise(paths: list[Path3D], landmarks, pivots, validation) -> str:
+def serialise(paths: list[Path3D], landmarks, validation) -> str:
     maxima: dict[str, float] = {}
     for path in paths:
         group = DRIVE_GROUPS[path.structure]
@@ -965,22 +897,7 @@ def serialise(paths: list[Path3D], landmarks, pivots, validation) -> str:
         "purkinje_max_segments": PURKINJE_MAX_SEGMENTS,
         "units": "escena (1 unidad = 222,4 mm)",
         "didactic": ["atrial_pathways", "purkinje"],
-        "pivots": {
-            name: [round(float(c), 9) for c in pivots[name]]
-            for name in ("LeftAtrium", "RightAtrium", "LeftVentricle", "RightVentricle")
-        },
         "landmarks": landmarks,
-        "junction_gap_mm": {
-            "av_his": junction_gap_mm(
-                np.asarray(landmarks["av_his_junction"]), "RightAtrium", "LeftVentricle", pivots
-            ),
-            "his_right_bundle": junction_gap_mm(
-                np.asarray(landmarks["his_right_bundle_junction"]),
-                "LeftVentricle",
-                "RightVentricle",
-                pivots,
-            ),
-        },
         "validation": validation,
         "cycle_points": [list(p) for p in cycle_points()],
         "segments": segments,
@@ -995,15 +912,9 @@ def main() -> int:
     parser.add_argument("--skip-validation", action="store_true")
     args = parser.parse_args()
 
-    nodes = read_nodes(MODEL)
-    pivots = read_pivots(MODEL)
-    print("Pivotes de los nodos (mm):")
-    for name in ("RightAtrium", "LeftAtrium", "RightVentricle", "LeftVentricle"):
-        print(f"  {name:15} {np.round(pivots[name] * MM_PER_UNIT, 1)}")
-    lv_rv = np.linalg.norm(pivots["LeftVentricle"] - pivots["RightVentricle"]) * MM_PER_UNIT
-    print(f"  distancia VI-VD: {lv_rv:.1f} mm — un solo grupo no sigue a los dos")
-
-    paths, landmarks, casts = build(nodes, pivots)
+    blood, walls = read_model(MODEL)
+    motion = MotionField.load(MOTION)
+    paths, landmarks = build(blood, walls, read_nodes(CASTS))
     for structure in RADIUS_MM:
         own = [p for p in paths if p.structure == structure]
         length = sum(float(arc_length(p.points)[-1]) for p in own) * MM_PER_UNIT
@@ -1012,11 +923,11 @@ def main() -> int:
     if args.skip_validation:
         validation = {"skipped": True}
     else:
-        print("Validación (dos pieles, siete puntos del ciclo):")
-        validation = validate(paths, nodes, pivots, casts)
+        print("Validación (las dos caras de la pared, siete posturas):")
+        validation = validate(paths, blood, walls, motion)
         print("  ", validation)
 
-    text = serialise(paths, landmarks, pivots, validation)
+    text = serialise(paths, landmarks, validation)
     if args.check:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
         if current != text:
