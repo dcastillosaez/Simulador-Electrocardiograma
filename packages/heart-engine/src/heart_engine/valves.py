@@ -30,6 +30,12 @@ Las aurículas no aparecen. La sístole auricular ocurre con las válvulas
 auriculoventriculares ya abiertas —remata el llenado, no lo inicia—, así que
 no mueve ninguna válvula. Una fibrilación auricular no cambia una sola de
 estas cuatro cifras.
+
+Con los instantes viaja cuánta sangre se mueve entre ellos: la fracción de
+eyección de ese latido y cómo se llena después. Son del latido y no de la
+sesión porque un inotropo puede cambiarlos de uno al siguiente, y el repaso
+tiene que enseñar el que hubo. El cliente no decide ninguno; solo recorre la
+curva que definen.
 """
 
 from __future__ import annotations
@@ -65,6 +71,9 @@ class ValveEvent:
     t_close_semilunar_s: float
     t_open_av_s: float
     index: int
+    ejection_fraction: float = 0.60
+    passive_filling_fraction: float = 0.80
+    filling_time_constant_s: float = 0.07
 
     def as_payload(self) -> dict:
         """Forma serializable, redondeada a milisegundos como las
@@ -76,6 +85,9 @@ class ValveEvent:
             "t_close_semilunar_s": round(self.t_close_semilunar_s, 3),
             "t_open_av_s": round(self.t_open_av_s, 3),
             "index": self.index,
+            "ejection_fraction": round(self.ejection_fraction, 3),
+            "passive_filling_fraction": round(self.passive_filling_fraction, 3),
+            "filling_time_constant_s": round(self.filling_time_constant_s, 3),
         }
 
 
@@ -114,6 +126,9 @@ def derive_valve_events(
                 t_close_semilunar_s=event.t_end_s,
                 t_open_av_s=event.t_end_s + profile.isovolumetric_relaxation_s,
                 index=event.index,
+                ejection_fraction=profile.ejection_fraction,
+                passive_filling_fraction=profile.passive_filling_fraction,
+                filling_time_constant_s=profile.filling_time_constant_s,
             )
         )
 

@@ -11,6 +11,11 @@ from ecg_api.pharmacology import (
     circulation_adjusted,
     project,
 )
+from ecg_api.pharmacology.projection import (
+    EJECTION_FRACTION_RANGE,
+    REFERENCE_STROKE_VOLUME_ML,
+    pumping_profile,
+)
 from ecg_engine import AxisParams, EngineParams, NoiseParams, VariabilityParams
 from ecg_engine.catalog import get_rhythm
 from ecg_engine.mechanics import NORMAL_PROFILE
@@ -187,3 +192,32 @@ class TestMandosPorRitmo:
         )
         assert dict(projected.rhythm) == dict(self.BLOQUEO.rhythm)
 
+
+class TestPumpingProfile:
+    """Lo que se vacía el ventrículo en pantalla es lo que dice el panel."""
+
+    def test_con_el_volumen_sistolico_de_referencia_el_perfil_no_cambia(self) -> None:
+        state = PhysiologyState(stroke_volume_ml=REFERENCE_STROKE_VOLUME_ML)
+        assert pumping_profile(state, NORMAL_PROFILE).ejection_fraction == pytest.approx(
+            NORMAL_PROFILE.ejection_fraction
+        )
+
+    def test_la_fraccion_sigue_al_volumen_sistolico(self) -> None:
+        half = PhysiologyState(stroke_volume_ml=REFERENCE_STROKE_VOLUME_ML / 2)
+        assert pumping_profile(half, NORMAL_PROFILE).ejection_fraction == pytest.approx(
+            NORMAL_PROFILE.ejection_fraction / 2
+        )
+
+    @pytest.mark.parametrize("stroke_volume_ml", [0.0, 5.0, 300.0])
+    def test_no_se_sale_de_lo_que_el_modelo_sabe_dibujar(
+        self, stroke_volume_ml: float
+    ) -> None:
+        low, high = EJECTION_FRACTION_RANGE
+        adjusted = pumping_profile(
+            PhysiologyState(stroke_volume_ml=stroke_volume_ml), NORMAL_PROFILE
+        )
+        assert low <= adjusted.ejection_fraction <= high
+
+    def test_un_ventriculo_que_fibrila_no_tiene_nada_que_ajustar(self) -> None:
+        profile = get_rhythm("ventricular_fibrillation").mechanical_profile
+        assert pumping_profile(PhysiologyState(), profile) is profile
