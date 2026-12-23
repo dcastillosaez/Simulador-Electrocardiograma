@@ -1,7 +1,6 @@
 """Calcula el mapa de activación del tejido para el corazón 3D (fase H4).
 
-Cada vértice de las cinco mallas que se activan —las dos aurículas, los dos
-moldes ventriculares y el miocardio sintetizado— recibe un número entre 0 y 1:
+Cada vértice de la pared de las cuatro cámaras recibe un número entre 0 y 1:
 dónde cae su activación dentro del tramo eléctrico de su estructura. El
 servidor manda cuándo empieza y termina ese tramo (la P para las aurículas, el
 QRS para los ventrículos); el sombreador compara el tiempo con el número del
@@ -24,7 +23,7 @@ de 80 ms y para uno de 160.
   convertirlo en distancia exigiría una velocidad de conducción que no tiene
   fuente en el fichero de tiempos. Queda anotado en `docs/fase-h/estado.md`.
 
-La distancia es geodésica sobre el endocardio —el molde de la cavidad—, porque
+La distancia es geodésica sobre el endocardio —la superficie de la sangre—, porque
 una recta atravesaría la cavidad o pasaría de una cámara a otra; a ella se suma
 el tramo recto a través de la pared hasta el vértice, que es el único que
 cruza tejido. Es un esquema didáctico del orden, no una electrofisiología
@@ -35,8 +34,8 @@ una fuente y queda para después.
 
 **Vértices.** Se leen tal cual vienen en el `.glb`, en el orden de su accesor,
 que es el que conserva el cargador de Three.js: el atributo se asigna por
-índice. Antes de calcular nada se comprueba que el miocardio tenga vértices
-suficientes para que el frente se vea continuo.
+índice. Antes de calcular nada se comprueba que las cuatro paredes tengan
+vértices suficientes para que el frente se vea continuo.
 
 Uso:
 
@@ -51,12 +50,10 @@ import argparse
 import base64
 import importlib.util
 import json
-import struct
 import sys
 from pathlib import Path
 
 import numpy as np
-import trimesh
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
@@ -72,7 +69,7 @@ MM = conduction.MM_PER_UNIT
 OUTPUT = (
     REPO_ROOT / "apps" / "web" / "src" / "ui" / "Cardiac3D" / "activation" / "activation-map.json"
 )
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 MAX_MEAN_EDGE_MM = 3.0
 """Arista media máxima para que el frente se vea continuo en una malla. Por
@@ -85,7 +82,6 @@ TISSUES = {
     "LeftAtrium": ("left_atrium", ("LeftAtrium",), "bachmann"),
     "LeftVentricle": ("ventricular_myocardium", ("LeftVentricle", "RightVentricle"), "durrer"),
     "RightVentricle": ("ventricular_myocardium", ("LeftVentricle", "RightVentricle"), "durrer"),
-    "Myocardium": ("ventricular_myocardium", ("LeftVentricle", "RightVentricle"), "durrer"),
 }
 
 
@@ -93,36 +89,14 @@ TISSUE_INDEX = {"ventricular_myocardium": 0, "right_atrium": 1, "left_atrium": 2
 """El índice del tejido que viaja en cada vértice. El sombreador lo usa para
 elegir qué ventana temporal compara."""
 
-CAVITY_ORDER = ("LeftVentricle", "RightVentricle", "RightAtrium", "LeftAtrium")
-
 
 def raw_meshes(path: Path) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Posiciones e índices de cada malla tal como los lee el cliente, en el
-    espacio de la escena (con la traslación de su nodo)."""
-    data = path.read_bytes()
-    json_len = struct.unpack("<I", data[12:16])[0]
-    doc = json.loads(data[20 : 20 + json_len])
-    binary = data[20 + json_len + 8 :]
-
-    def accessor(index: int) -> np.ndarray:
-        acc = doc["accessors"][index]
-        view = doc["bufferViews"][acc["bufferView"]]
-        offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        dtype = {5126: np.float32, 5125: np.uint32, 5123: np.uint16}[acc["componentType"]]
-        width = {"SCALAR": 1, "VEC3": 3}[acc["type"]]
-        array = np.frombuffer(binary, dtype=dtype, count=acc["count"] * width, offset=offset)
-        return array.reshape(acc["count"], width) if width > 1 else array
-
-    out = {}
-    for node in doc["nodes"]:
-        if "mesh" not in node:
-            continue
-        primitive = doc["meshes"][node["mesh"]]["primitives"][0]
-        positions = accessor(primitive["attributes"]["POSITION"]).astype(np.float64)
-        indices = accessor(primitive["indices"]).astype(np.int64).reshape(-1, 3)
-        translation = np.array(node["matrix"][12:15]) if "matrix" in node else np.zeros(3)
-        out[node["name"]] = (positions + translation, indices)
-    return out
+    """Posiciones e índices de cada malla tal como los lee el cliente. Los nodos
+    no llevan transformación: son coordenadas de escena."""
+    return {
+        name: (np.asarray(node["position"], dtype=np.float64), node["faces"])
+        for name, node in conduction.read_glb_raw(path).items()
+    }
 
 
 def mean_edge_mm(vertices: np.ndarray, faces: np.ndarray) -> float:
@@ -164,15 +138,15 @@ class Endocardium:
         return dijkstra(self.graph, directed=False, indices=indices, min_only=True)
 
 
-def durrer_sites(lv: "conduction.Surface", rv: "conduction.Surface", nodes) -> dict[str, np.ndarray]:
-    """Las zonas de activación más precoz de Durrer, localizadas sobre los
-    moldes. Las descripciones son las del resumen del artículo; la geometría,
+def durrer_sites(lv: "conduction.Surface", rv: "conduction.Surface", blood, casts) -> dict[str, np.ndarray]:
+    """Las zonas de activación más precoz de Durrer, localizadas sobre el
+    endocardio. Las descripciones son las del resumen del artículo; la geometría,
     la del modelo."""
     lv_v = lv.vertices
     gap = cKDTree(rv.vertices).query(lv_v)[0] * MM
     septal = gap <= 6.0
     paraseptal = (gap > 6.0) & (gap <= 18.0)
-    mitral = conduction.contact_points(lv_v, np.asarray(nodes["LeftAtrium"].vertices), 3.0).mean(0)
+    mitral = conduction.contact_points(lv_v, np.asarray(blood["LeftAtrium"].vertices), 3.0).mean(0)
     apex = lv_v[np.argmax(np.linalg.norm(lv_v - mitral, axis=1))]
     axis = (mitral - apex) / np.linalg.norm(mitral - apex)
     height = (lv_v - apex) @ axis / np.linalg.norm(mitral - apex)
@@ -187,7 +161,7 @@ def durrer_sites(lv: "conduction.Surface", rv: "conduction.Surface", nodes) -> d
     site_posterior = lv_v[third[np.argmin(lv_v[third, 2])]]
 
     rv_papillaries = []
-    for muscle in conduction.papillary_muscles(nodes["RightVentricle"]):
+    for muscle in conduction.papillary_muscles(casts["RightVentricle"]):
         vertices = np.asarray(muscle.vertices)
         rv_papillaries.append(vertices[np.argmin(rv.tree.query(vertices)[0])])
     site_rv = max(rv_papillaries, key=lambda p: p[2])
@@ -215,39 +189,35 @@ def fractions_for(vertices: np.ndarray, endo: Endocardium, seeds: list[np.ndarra
     return (total - low) / (high - low) if high > low else np.zeros_like(total)
 
 
-def visible(points: np.ndarray, skin: trimesh.Trimesh) -> np.ndarray:
-    return conduction.visible_from_outside(points, skin)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
 
     meshes = raw_meshes(MODEL)
-    nodes = conduction.read_nodes(MODEL)
-    pivots = conduction.read_pivots(MODEL)
+    blood, walls = conduction.read_model(MODEL)
+    casts = conduction.read_nodes(conduction.CASTS)
+    motion = conduction.MotionField.load(conduction.MOTION)
 
     print("Arista media por malla (mm):")
     for name in TISSUES:
         vertices, faces = meshes[name]
         edge = mean_edge_mm(vertices, faces)
         print(f"  {name:15} vértices={len(vertices):6} arista media={edge:5.2f}")
-    myocardium_edge = mean_edge_mm(*meshes["Myocardium"])
-    if myocardium_edge > MAX_MEAN_EDGE_MM:
-        print(f"MAL: el miocardio tiene aristas de {myocardium_edge:.1f} mm: hay que subdividirlo")
-        return 1
+        if edge > MAX_MEAN_EDGE_MM:
+            print(f"MAL: {name} tiene aristas de {edge:.1f} mm: hay que subdividirlo")
+            return 1
 
     surfaces = {
-        name: conduction.Surface(conduction.cavity(nodes[name]), name)
+        name: conduction.Surface(conduction.cavity(blood[name]), name)
         for name in ("RightAtrium", "LeftAtrium", "LeftVentricle", "RightVentricle")
     }
-    paths, _, _ = conduction.build(nodes, pivots)
+    paths, _ = conduction.build(blood, walls, casts)
     sa_point = next(p for p in paths if p.structure == "sa_node").points[0]
     bachmann_entry = [
         p for p in paths if p.structure == "atrial_pathways" and p.chamber == "LeftAtrium"
     ][-1].points[0]
-    sites = durrer_sites(surfaces["LeftVentricle"], surfaces["RightVentricle"], nodes)
+    sites = durrer_sites(surfaces["LeftVentricle"], surfaces["RightVentricle"], blood, casts)
 
     seeds = {
         "sa": [sa_point],
@@ -270,63 +240,28 @@ def main() -> int:
         maps[name] = fractions_for(vertices, endocardia[chambers], seeds[seed_key])
         tissue_of[name] = np.full(len(vertices), TISSUE_INDEX[segment], dtype=np.uint8)
 
-    # El miocardio sintetizado envuelve las cuatro cámaras: cada vértice es del
-    # tejido de la cavidad más próxima. Sin esto la pared auricular se
-    # encendería con el QRS.
-    myo_vertices, _ = meshes["Myocardium"]
-    owner = np.argmin(
-        np.column_stack(
-            [surfaces[name].tree.query(myo_vertices)[0] for name in CAVITY_ORDER]
-        ),
-        axis=1,
-    )
-    for k, cavity_name in enumerate(CAVITY_ORDER):
-        segment, chambers, seed_key = TISSUES[cavity_name]
-        mine = owner == k
-        if not mine.any() or segment == "ventricular_myocardium":
-            continue
-        maps["Myocardium"][mine] = fractions_for(
-            myo_vertices[mine], endocardia[chambers], seeds[seed_key]
-        )
-        tissue_of["Myocardium"][mine] = TISSUE_INDEX[segment]
-    print(
-        "  miocardio por tejido:",
-        {segment: int((tissue_of["Myocardium"] == index).sum()) for segment, index in TISSUE_INDEX.items()},
-    )
-
     # --- Validación -------------------------------------------------------
     failures = []
     for name, values in maps.items():
         if not np.all(np.isfinite(values)) or values.min() < 0 or values.max() > 1:
             failures.append(f"{name}: activaciones fuera de [0, 1]")
-    # Del endocardio al epicardio, contra las dos pieles y en los siete puntos
-    # del ciclo: lo que se ve desde fuera del órgano se activa más tarde que
-    # lo que queda dentro. Con la piel por defecto —sin miocardio— se mide lo
-    # mismo sobre los moldes ventriculares.
+    # Del endocardio al epicardio, en las siete posturas del ciclo: lo que se ve
+    # desde fuera del órgano se activa más tarde que lo que queda dentro.
     stats = []
     for pose in conduction.cycle_points():
-        organ = conduction.deformed_skin(nodes, conduction.SKIN_ORGAN, pivots, pose)
-        default = conduction.deformed_skin(nodes, conduction.SKIN_DEFAULT_VIEW, pivots, pose)
-        myo = conduction.deform(meshes["Myocardium"][0], "Myocardium", pivots, pose)
-        ventricular = np.flatnonzero(tissue_of["Myocardium"] == 0)
-        sample = ventricular[::7]
-        shown = visible(myo[sample], organ)
-        outer = float(maps["Myocardium"][sample][shown].mean())
-        inner = float(maps["Myocardium"][sample][~shown].mean())
-        lv = conduction.deform(meshes["LeftVentricle"][0], "LeftVentricle", pivots, pose)
-        lv_shown = visible(lv, default)
-        stats.append(
-            {
-                "pose": list(pose),
-                "myocardium_outer_mean": round(outer, 3),
-                "myocardium_inner_mean": round(inner, 3),
-                "lv_visible_default_mean": round(float(maps["LeftVentricle"][lv_shown].mean()), 3),
-                "lv_hidden_default_mean": round(float(maps["LeftVentricle"][~lv_shown].mean()), 3),
-            }
-        )
-        if not outer > inner:
-            failures.append(f"{pose}: el epicardio no se activa después que el endocardio")
-        print(f"  pose {pose}: miocardio fuera={outer:.3f} dentro={inner:.3f}")
+        organ = conduction.deformed_skin(walls.values(), motion, pose)
+        entry: dict[str, object] = {"pose": list(pose)}
+        for name in ("LeftVentricle", "RightVentricle"):
+            chosen = np.arange(0, len(meshes[name][0]), 5)
+            posed = conduction.deform(meshes[name][0][chosen], motion, pose)
+            shown = conduction.visible_from_outside(posed, organ)
+            outer = float(maps[name][chosen][shown].mean())
+            inner = float(maps[name][chosen][~shown].mean())
+            entry[name] = {"outer_mean": round(outer, 3), "inner_mean": round(inner, 3)}
+            if not outer > inner:
+                failures.append(f"{pose}: en {name} el epicardio no se activa después")
+        stats.append(entry)
+        print(f"  {entry}")
     if failures:
         for failure in failures:
             print("  MAL:", failure)

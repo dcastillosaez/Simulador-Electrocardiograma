@@ -128,7 +128,8 @@ los dos ventrículos están más próximas. La red de Purkinje se genera con
 semilla fija y un tope de segmentos, de modo que el resultado es reproducible y
 se puede versionar.
 
-**Deformación.** Es lo primero que hay que resolver. Se crean dos grupos,
+**Deformación.** (Sustituido en la fase I por un campo único; ver
+`docs/fase-i/camaras-huecas.md`.) Es lo primero que hay que resolver. Se crean dos grupos,
 auricular y ventricular, que reciben la escala de `applyExcursion` por la misma
 tabla `DEFORMATION`, añadiendo sus filas. Los dos ventrículos comparten factores
 en esa tabla, de modo que toda la conducción ventricular cabe en un grupo.

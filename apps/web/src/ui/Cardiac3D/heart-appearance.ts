@@ -3,15 +3,12 @@ import { HEART_NODE_NAMES, type HeartNodeName } from "./heart-nodes";
 /** Aspecto y agrupación de cada estructura. Es la capa que convierte nueve
  * mallas grises indistinguibles en un corazón legible.
  *
- * El código de color es el convenio de cualquier atlas: circuito izquierdo en
- * rojo, derecho en azul. No es decorativo — es la única pista visual de qué
- * sangre lleva cada cámara, y un alumno la reconoce antes de leer un rótulo.
- *
- * Lo que el modelo enseña, conviene recordarlo, es el volumen sanguíneo y no
- * el músculo: las cuatro cavidades son moldes macizos de la sangre que
- * contienen, y solo las aurículas traen además su pared. Ver
- * `docs/fase-d/miocardio-y-fuente.md`. Por eso el rojo y el azul son aquí más
- * literales de lo que parecen. */
+ * Dos materias, dos códigos. La **pared** es tejido y lleva colores de tejido:
+ * músculo en las cámaras, más pálido cuanto más fino, y el tono de cada vaso. La
+ * **sangre** lleva el convenio de cualquier atlas —circuito izquierdo en rojo,
+ * derecho en azul— porque es la que lo merece: el color dice qué lleva dentro la
+ * cámara, no de qué está hecha. Mientras el modelo eran moldes macizos las dos
+ * cosas se confundían en una. */
 
 /** A qué circuito pertenece. Decide la familia de color. */
 export type Circuit = "systemic" | "pulmonary";
@@ -28,7 +25,6 @@ export type HeartGroup =
   | "ventricles"
   | "atria"
   | "vessels"
-  | "myocardium"
   | "valves"
   | "conduction";
 
@@ -42,100 +38,73 @@ export interface Appearance {
   roughness: number;
 }
 
-/** Tabla, no cadena de condicionales, por el mismo motivo que `DEFORMATION` en
- * `HeartAnimator`: añadir una estructura al modelo tiene que ser añadir una
- * fila. Cuando el `.glb` se reconstruya con las coronarias, entran aquí.
+/** Tabla, no cadena de condicionales: añadir una estructura al modelo tiene que
+ * ser añadir una fila. Cuando el `.glb` se reconstruya con las coronarias, entran
+ * aquí.
  *
- * Los tonos dentro de cada familia no son arbitrarios: se oscurecen conforme
- * la sangre se aleja del capilar. La aorta es el rojo más profundo del lado
- * izquierdo y el tronco pulmonar el azul más profundo del derecho, que es
- * como se dibujan en un atlas.
- *
- * La separación dentro de cada familia está **medida**, no elegida a ojo. Se
- * calcularon los pares de estructuras que llegan a tocarse en la sección
- * coronal barriendo el plano por cinco profundidades —doce pares— y se
- * comprobó la diferencia perceptual de cada uno en CIE Lab. La primera versión
- * de esta tabla dejaba cuatro pares por debajo de 12, que es donde el ojo deja
- * de separar dos tonos vecinos con fiabilidad; con estos valores el peor par
- * adyacente está en 23 y las dos familias siguen a 52 de distancia, que es lo
- * que hace que rojo y azul no se confundan nunca. */
+ * Los tonos se separan por lo que se ve en un corazón abierto: el ventrículo
+ * izquierdo es el rojo más oscuro y más mate, porque es el músculo más grueso;
+ * las aurículas son más claras; las arterias tiran a marfil, que es el color de
+ * una pared elástica, y las venas a un gris azulado. */
 export const APPEARANCE: Record<HeartNodeName, Appearance> = {
   LeftVentricle: {
-    color: 0xd44038,
+    color: 0xa8453c,
     circuit: "systemic",
     kind: "chamber",
     group: "ventricles",
     roughness: 0.62,
   },
   LeftAtrium: {
-    color: 0xe8836b,
+    color: 0xcf8069,
     circuit: "systemic",
     kind: "chamber",
     group: "atria",
     roughness: 0.62,
   },
   Aorta: {
-    color: 0x8f1220,
+    color: 0xe3b79b,
     circuit: "systemic",
     kind: "vessel",
     group: "vessels",
     roughness: 0.42,
   },
   PulmonaryVeins: {
-    // Más claro que la aurícula izquierda a propósito: son cuatro troncos que
-    // desembocan justo en ella, y con tonos vecinos el punto de desembocadura
-    // —que es lo que interesa ver— se pierde.
-    color: 0xf7c0a6,
+    color: 0xe39a92,
     circuit: "systemic",
     kind: "vessel",
     group: "vessels",
     roughness: 0.42,
   },
   RightVentricle: {
-    color: 0x3a72c8,
+    color: 0xbd6455,
     circuit: "pulmonary",
     kind: "chamber",
     group: "ventricles",
     roughness: 0.62,
   },
   RightAtrium: {
-    color: 0x8fc0ea,
+    color: 0xb98a86,
     circuit: "pulmonary",
     kind: "chamber",
     group: "atria",
     roughness: 0.62,
   },
   PulmonaryArtery: {
-    color: 0x1b3a7c,
+    color: 0xc3b4c4,
     circuit: "pulmonary",
     kind: "vessel",
     group: "vessels",
     roughness: 0.42,
   },
   SuperiorVenaCava: {
-    // Las dos cavas tenían el mismo color exacto, y además se confundían con
-    // la aurícula a la que desembocan: en la sección coronal ese par salía a
-    // una diferencia perceptual de 10, por debajo de lo que el ojo separa con
-    // fiabilidad. Se les da un azul con algo de verde, que las aparta de la
-    // aurícula sin sacarlas de la familia fría.
-    color: 0x2f8fa6,
+    color: 0x8f9fb8,
     circuit: "pulmonary",
     kind: "vessel",
     group: "vessels",
     roughness: 0.42,
   },
-  Myocardium: {
-    // Pardo de musculo, fuera de las dos familias a proposito: no es sangre,
-    // ni izquierda ni derecha. Medido contra las nueve estructuras, el par mas
-    // parecido queda a 33 de distancia perceptual.
-    color: 0x8c6156,
-    circuit: "systemic",
-    kind: "chamber",
-    group: "myocardium",
-    roughness: 0.85,
-  },
   InferiorVenaCava: {
-    color: 0x59b8c4,
+    color: 0x8f9fb8,
     circuit: "pulmonary",
     kind: "vessel",
     group: "vessels",
@@ -143,17 +112,21 @@ export const APPEARANCE: Record<HeartNodeName, Appearance> = {
   },
 };
 
+/** La sangre de cada circuito. `fluid` es el volumen translúcido que llena la
+ * luz; `cell`, las partículas que enseñan por dónde va. Las partículas son más
+ * claras que el líquido para que se lean dentro de él. */
+export const BLOOD_APPEARANCE: Record<Circuit, { fluid: number; cell: number }> = {
+  systemic: { fluid: 0xd8202c, cell: 0xff6a5c },
+  pulmonary: { fluid: 0x2a5fd0, cell: 0x74a8ff },
+};
+
 /** Aspecto de las válvulas. Una fila por válvula y no por valva: las tres
  * sigmoideas de una aórtica son la misma pieza de tejido vistas por tres
  * sitios, y darles colores distintos sugeriría una diferencia que no existe.
  *
- * El color se sale de las dos familias, como el pardo del miocardio y por el
- * mismo motivo: una valva no es sangre. Es tejido fibroso, y en un corazón
- * abierto se ve blanco nacarado contra el rojo de todo lo demás — de las pocas
- * cosas de la anatomía cardíaca que se reconocen por el color antes que por la
- * forma. Medido contra las diez estructuras, el par más parecido queda a 25 de
- * distancia perceptual, por encima incluso del peor par adyacente de la tabla
- * de arriba.
+ * Es tejido fibroso, y en un corazón abierto se ve blanco nacarado contra el
+ * rojo de todo lo demás — de las pocas cosas de la anatomía cardíaca que se
+ * reconocen por el color antes que por la forma.
  *
  * Las cuatro comparten color a propósito. Cuál es cuál se lee por dónde está y
  * por el rótulo del panel; teñirlas de cuatro tonos distintos gastaría cuatro
@@ -170,18 +143,12 @@ export const VALVE_APPEARANCE: Appearance = {
   roughness: 0.28,
 };
 
-/** Los grupos que se pueden aislar. El miocardio queda fuera a proposito:
- * tiene su propio interruptor porque no es una alternativa a las camaras sino
- * una capa que las tapa, y porque al ser geometria sintetizada conviene que
- * encenderla sea un gesto deliberado.
+/** Los grupos que se pueden aislar. Una cámara se aísla con su sangre dentro: la
+ * pared sola no explica nada.
  *
- * Las válvulas sí están, y son el grupo que más se usa: en el corazón entero
- * quedan enterradas dentro de las cavidades, así que aislarlas —lo que deja
- * las cámaras como fantasmas— es la forma de ver cómo se abren y se cierran.
- *
- * La conducción, por lo mismo: sus vías auriculares viven dentro de la pared
- * de la aurícula y solo se ven con el resto en fantasma. Aislarla la enciende
- * aunque su capa esté apagada (ver `HeartScene`). */
+ * La conducción vive dentro de la pared y solo se ve bien con el resto en
+ * fantasma. Aislarla la enciende aunque su capa esté apagada (ver
+ * `HeartScene`). */
 export const HEART_GROUPS = [
   "ventricles",
   "atria",

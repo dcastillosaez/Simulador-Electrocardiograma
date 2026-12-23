@@ -211,7 +211,9 @@ class EcgEngine:
         # de un bloqueo completo —que es su escape, 40— acababa fijando la
         # frecuencia del tren auricular, y la sinusal de 75 se desplomaba a 40
         # sin que nadie hubiera tocado su control.
-        if not self._definition.rhythm_parameters:
+        # Un paciente tampoco: su `heart_rate_hz` es la frecuencia ventricular y
+        # aquí acabaría fijando el tren auricular.
+        if self._params.patient is None and not self._definition.rhythm_parameters:
             self._source.set_rate_hz(self._params.heart_rate_hz)
         self._source.set_axis(self._params.axis)
 

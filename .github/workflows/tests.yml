@@ -86,6 +86,9 @@ jobs:
       - name: Instalar dependencias
         working-directory: apps/web
         run: npm ci
+      - name: ESLint
+        working-directory: apps/web
+        run: npm run lint
       - name: Comprobación de tipos
         working-directory: apps/web
         run: npx tsc -b --noEmit
@@ -128,13 +131,22 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --quiet
 
+  lint:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Versión fijada: una regla nueva de ruff no debe romper un PR ajeno.
+      - name: ruff check
+        run: uvx ruff@0.17.8 check apps packages
+
   dependencias:
     name: Vulnerabilidades conocidas
     runs-on: ubuntu-latest
-    # Avisa, no bloquea. En un proyecto pequeño, que una vulnerabilidad
-    # moderada en una dependencia de desarrollo impida mergear un cambio de
-    # interfaz un viernes hace que se acabe ignorando el aviso entero.
-    continue-on-error: true
+    # Bloquea solo a partir de este umbral: crítico en npm (hoy queda un aviso
+    # alto en `jsdom`, solo de tests, cuyo arreglo exige un salto mayor) y
+    # cualquier vulnerabilidad conocida en la API.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -142,14 +154,10 @@ jobs:
           node-version: "20"
       - name: npm audit
         working-directory: apps/web
-        # El `|| true` es lo que hace real el "avisa, no bloquea" de arriba:
-        # `continue-on-error` salva al workflow, pero el paso seguía marcando
-        # el check en rojo en el pull request y, con el shell en `-e`, cortaba
-        # el job antes de llegar a `pip-audit`. Un aviso que impide ver el
-        # siguiente aviso no informa de nada. El informe sigue completo en el
-        # log del job, que es donde se lee.
-        run: npm audit --package-lock-only --audit-level=high || true
+        run: npm audit --package-lock-only --audit-level=critical
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: pip-audit
         working-directory: apps/api
-        run: uvx pip-audit --strict --progress-spinner off || true
+        run: |
+          uv export --frozen --no-hashes --no-emit-project --no-emit-local -o "$RUNNER_TEMP/req.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/req.txt" --strict --progress-spinner off

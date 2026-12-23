@@ -36,9 +36,9 @@ sugiere:
 | FMA9457 | wall of right atrium | FJ2439 |
 
 Los tres elementos de la "pared del ventrículo izquierdo" son, midiéndolos:
-dos sólidos macizos de 6,5 y 6,1 mL —los músculos papilares, que la ontología
+dos sólidos macizos de 5,6 y 5,2 mL —los músculos papilares, que la ontología
 cuenta como parte de la pared con toda la razón anatómica— y una membrana
-cerrada de 1,6 mL de material repartidos en 3.820 triángulos. Ninguno envuelve
+cerrada de 1,4 mL de material repartidos en 3.820 triángulos. Ninguno envuelve
 la cavidad: los tres quedan a 26 mm o más de ella. No hay pared libre.
 
 ## Lo que sí hay, que es más de lo que parecía
@@ -48,16 +48,16 @@ aurículas, también su pared:
 
 | Estructura | Sólido | Volumen | Naturaleza |
 |---|---|---|---|
-| VI | cavidad (FJ2422) | 115,3 mL | macizo |
-| VI | 2 papilares + 5 valvas | 6,5 / 6,1 / ≤1,6 mL | macizos y membranas |
-| VD | cavidad (FJ2423) | 137,8 mL | macizo |
-| AI | cavidad (FJ2425) | 61,2 mL | macizo |
-| AI | pared (FJ2438) | 47,7 mL | **cáscara que envuelve la cavidad a 1,9 mm** |
-| AD | cavidad (FJ2424) | 99,6 mL | macizo |
-| AD | pared (FJ2439) | 32,5 mL | **cáscara que envuelve la cavidad a 2,1 mm** |
+| VI | cavidad (FJ2422) | 98,3 mL | macizo |
+| VI | 2 papilares + 5 valvas | 5,6 / 5,2 / ≤1,4 mL | macizos y membranas |
+| VD | cavidad (FJ2423) | 117,4 mL | macizo |
+| AI | cavidad (FJ2425) | 52,1 mL | macizo |
+| AI | pared (FJ2438) | 40,7 mL | **cáscara que envuelve la cavidad a 1,9 mm** |
+| AD | cavidad (FJ2424) | 84,8 mL | macizo |
+| AD | pared (FJ2439) | 27,7 mL | **cáscara que envuelve la cavidad a 2,1 mm** |
 
-Las cuatro cavidades suman 414 mL, que es el contenido de sangre de un corazón
-en telediástole. Lo que se ve hoy en pantalla, gris y de una pieza, es el
+Las cuatro cavidades suman 353 mL. (Hasta diciembre de 2026 esta tabla daba
+volúmenes un 17 % mayores, por un error de escala al medir.) Lo que se ve hoy en pantalla, gris y de una pieza, es el
 volumen sanguíneo del corazón, no su músculo.
 
 Las aurículas, por tanto, ya están completas: pared y luz, con un grosor
@@ -94,7 +94,8 @@ cuestan nada en presupuesto: el modelo va por 84.170 triángulos de los tres
 millones permitidos.
 
 **El miocardio ventricular habría que sintetizarlo**, engordando la cavidad
-hacia fuera hasta un grosor plausible. Sería geometría inventada presentada
+hacia fuera hasta un grosor plausible. Se hizo en la fase I, que además le da la vuelta a los
+moldes y los usa como huecos: ver `docs/fase-i/camaras-huecas.md`. Es geometría inventada presentada
 como anatomía, exactamente lo que se rechazó con el tabique. Es una decisión
 que puede esperar: no bloquea ni los materiales por estructura ni el
 aislamiento por grupos, y conviene tomarla con el modelo ya coloreado delante.

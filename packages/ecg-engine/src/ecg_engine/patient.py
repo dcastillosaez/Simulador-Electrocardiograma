@@ -222,6 +222,15 @@ class PatientSpec:
         consecuencia de la especificación, no una opción aparte que el
         usuario pudiera dejar incoherente.
         """
+        if self.ventricular_rate_bpm <= 0.0 and self.has_atrial_activity:
+            # Asistolia ventricular: la aurícula se sigue contrayendo, pero
+            # el ventrículo no responde y no hay gasto.
+            return MechanicalProfile(
+                atrial_mode=ContractionMode.SYNCHRONOUS,
+                ventricular_mode=ContractionMode.ABSENT,
+                atrial_amplitude=1.0,
+                ventricular_amplitude=0.0,
+            )
         if self.ventricular_rate_bpm <= 0.0:
             return MechanicalProfile(
                 atrial_mode=ContractionMode.ABSENT,

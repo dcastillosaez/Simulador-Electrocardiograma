@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MODEL_HALF_EXTENTS } from "./HeartCamera";
+import { CAMERA_PRESETS, MODEL_HALF_EXTENTS } from "./HeartCamera";
 import {
   CAP_SIZE,
   CUT_AXES,
@@ -16,11 +16,29 @@ import {
 const AXES = Object.keys(CUT_AXES) as CutAxis[];
 
 describe("ejes de corte", () => {
-  it("el coronal es el que por defecto, que es el que más enseña", () => {
-    // Medido barriendo los tres planos sobre la geometría real: el coronal
-    // deja ocho de las nueve estructuras a la vista, el transversal seis y el
-    // sagital cinco.
-    expect(DEFAULT_CUT_AXIS).toBe("coronal");
+  it("el de cuatro cámaras es el primero, que es el que más enseña", () => {
+    expect(DEFAULT_CUT_AXIS).toBe("fourChamber");
+  });
+
+  it("el de cuatro cámaras pasa por las dos válvulas auriculoventriculares y la punta", () => {
+    // Los tres centros, medidos en `heart.glb`. Si el modelo cambia, la normal
+    // deja de pasar por ellos y el corte se salta una cámara.
+    const { normal, defaultPosition } = CUT_AXES.fourChamber;
+    const constant = cutPlaneConstant("fourChamber", defaultPosition);
+    for (const [x, y, z] of [
+      [0.0754, 0.0556, -0.0437],
+      [-0.0629, 0.0458, 0.0873],
+      [0.2293, -0.0454, 0.2006],
+    ]) {
+      const distance = normal[0] * x + normal[1] * y + normal[2] * z + constant;
+      expect(Math.abs(distance)).toBeLessThan(0.01);
+    }
+    expect(Math.hypot(...normal)).toBeCloseTo(1, 3);
+  });
+
+  it("la vista de cuatro cámaras mira ese corte de frente", () => {
+    const { normal } = CUT_AXES.fourChamber;
+    CAMERA_PRESETS.fourChamber.forEach((v, i) => expect(v).toBeCloseTo(-normal[i], 10));
   });
 
   it("cada eje recorre la extensión del modelo en su dirección", () => {
@@ -76,7 +94,7 @@ describe("cutPlaneConstant", () => {
 });
 
 describe("CAP_SIZE", () => {
-  it("cubre la sección más grande de cualquiera de los tres ejes", () => {
+  it("cubre la sección más grande de cualquiera de los ejes", () => {
     // Lo que la tapa tiene que cubrir no es el eje por el que corta, sino la
     // sección perpendicular a él, y en el peor caso su diagonal. La tapa no se
     // ve entera nunca —solo asoma por donde hay corte— así que pasarse es
@@ -86,6 +104,7 @@ describe("CAP_SIZE", () => {
       coronal: 2 * Math.hypot(x, y),
       transversal: 2 * Math.hypot(x, z),
       sagittal: 2 * Math.hypot(y, z),
+      fourChamber: 2 * Math.hypot(x, z) + 0.2,
     };
     for (const axis of AXES) {
       expect(CAP_SIZE).toBeGreaterThan(diagonals[axis]);
@@ -94,8 +113,13 @@ describe("CAP_SIZE", () => {
 });
 
 describe("planos combinables", () => {
-  it("ofrece los tres ejes, con el coronal primero", () => {
-    expect([...CUT_AXIS_ORDER]).toEqual(["coronal", "transversal", "sagittal"]);
+  it("ofrece los cuatro, con el de cuatro cámaras primero", () => {
+    expect([...CUT_AXIS_ORDER]).toEqual([
+      "fourChamber",
+      "coronal",
+      "transversal",
+      "sagittal",
+    ]);
     expect(CUT_AXIS_ORDER[0]).toBe(DEFAULT_CUT_AXIS);
   });
 
@@ -105,7 +129,7 @@ describe("planos combinables", () => {
     }
   });
 
-  it("las tres normales son perpendiculares entre sí", () => {
+  it("las tres normales ortogonales son perpendiculares entre sí", () => {
     // Es lo que hace que combinarlas abra una esquina limpia en vez de una
     // cuña: dos planos oblicuos entre sí recortarían en diagonal.
     const pares: Array<[typeof CUT_AXIS_ORDER[number], typeof CUT_AXIS_ORDER[number]]> = [
@@ -117,7 +141,7 @@ describe("planos combinables", () => {
       const na = CUT_AXES[a].normal;
       const nb = CUT_AXES[b].normal;
       const producto = na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2];
-      expect(producto).toBe(0);
+      expect(Math.abs(producto)).toBe(0);
     }
   });
 });

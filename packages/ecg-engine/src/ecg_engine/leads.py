@@ -51,7 +51,7 @@ def projection_from_mapping(mapping: Mapping[str, float]) -> LeadProjection:
     missing = sorted(set(LEAD_ORDER) - set(mapping))
     if missing:
         raise ValueError(f"faltan derivaciones: {', '.join(missing)}")
-    return LeadProjection(coefficients=tuple(float(mapping[l]) for l in LEAD_ORDER))
+    return LeadProjection(coefficients=tuple(float(mapping[lead]) for lead in LEAD_ORDER))
 
 
 # Eje cardíaco normal, en torno a +50°. II es la derivación dominante y aVR

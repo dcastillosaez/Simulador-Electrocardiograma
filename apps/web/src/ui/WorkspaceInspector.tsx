@@ -104,6 +104,10 @@ export interface WorkspaceInspectorProps {
    * que retomar) no se ofrece el botón: elegir uno en el selector ya
    * reconecta. */
   onReconnect?: () => void;
+  /** Reintento automático en curso (1 a 3); 0 si no hay. */
+  retryAttempt?: number;
+  /** Las medidas son provisionales y se atenúan. */
+  measurementsStale?: boolean;
   /** El repaso del trazado congelado está abierto. Las medidas del panel
    * siguen siendo las del momento de congelar, y hay que decirlo para que
    * nadie las atribuya al instante del cursor. */
@@ -142,6 +146,8 @@ export function WorkspaceInspector({
   onToolChange,
   onSnapChange,
   onReconnect,
+  retryAttempt = 0,
+  measurementsStale = false,
   conductionStructure = null,
   onCloseConductionStructure,
   followingStructure = false,
@@ -160,8 +166,19 @@ export function WorkspaceInspector({
     const value = measurements?.[key];
     return value === undefined || value === null
       ? { value: "", unavailable: true as const }
-      : { value: String(Math.round(value)), unavailable: false as const };
+      : {
+          value: String(Math.round(value)),
+          unavailable: false as const,
+          stale: measurementsStale,
+        };
   };
+
+  /** Por encima de 100 lpm el servidor no publica QTc: Bazett lo inflaría. Se
+   * dice, porque un hueco se leería como un fallo. */
+  const qtc = () =>
+    measurements?.qtc_ms === null && (measurements.ventricular_rate_bpm ?? 0) > 100
+      ? { value: "No valorable", unit: undefined, unavailable: false as const }
+      : { unit: "ms", ...measured("qtc_ms") };
 
   /** La frecuencia auricular, que a veces no es un número.
    *
@@ -241,6 +258,7 @@ export function WorkspaceInspector({
             {disconnectReason
               ? `Desconectado: ${disconnectReason}`
               : "Desconectado"}
+            {retryAttempt > 0 && ` Reintentando (${retryAttempt} de 3)…`}
             {/* El ritmo sigue elegido en el selector, y elegirlo otra vez no
                 dispara nada: sin este botón, retomar el mismo ritmo exigía
                 pasar por otro o recargar la página. */}
@@ -355,7 +373,7 @@ export function WorkspaceInspector({
             {/* QTc por Bazett. Se marca en el rótulo porque hay varias
                 fórmulas y dan números distintos: un QTc sin apellido es un
                 número sin unidades. */}
-            <Metric label="QTc (B)" unit="ms" {...measured("qtc_ms")} />
+            <Metric label="QTc (B)" {...qtc()} />
             <Metric label="RR" unit="ms" {...measured("rr_ms")} />
           </MetricGrid>
         </Section>

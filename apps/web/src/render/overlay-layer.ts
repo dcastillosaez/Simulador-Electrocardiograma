@@ -369,6 +369,9 @@ function firstGridLine(anchor: number, edge: number, stepPx: number): number {
   return anchor - Math.ceil((anchor - edge) / stepPx) * stepPx;
 }
 
+/** Opacidad del velo: tiene que dejar ver la rejilla que hay debajo. */
+const UNWRITTEN_ALPHA = 0.35;
+
 /** Vela la parte del anillo que todavía no tiene señal.
  *
  * Sin esto, el límite de lo medible se descubre al intentar colocar una marca
@@ -385,11 +388,13 @@ function drawUnwrittenRegion(
   const widthPx = metrics.stripWidthPx - firstUnwritten;
   if (widthPx <= 0) return;
 
+  ctx.globalAlpha = UNWRITTEN_ALPHA;
   ctx.fillStyle = frame.theme.gridMinor;
   for (let column = 0; column < frame.layout.leadColumns.length; column++) {
     const left = column * (metrics.stripWidthPx + COLUMN_GAP_PX) + firstUnwritten;
     ctx.fillRect(left, 0, widthPx, heightPx);
   }
+  ctx.globalAlpha = 1;
 }
 
 /** Una vertical POR COLUMNA, todas al mismo desplazamiento dentro de su tira:

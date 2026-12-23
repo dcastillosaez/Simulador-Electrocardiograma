@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import pathlib
 
-import numpy as np
 
 from ecg_engine import (
     AtrialActivity,

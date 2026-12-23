@@ -7,12 +7,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MM_PER_UNIT } from "../heart-scale";
-import {
-  CONDUCTION_CHAMBERS,
-  CONDUCTION_STRUCTURES,
-  type ConductionChamber,
-  type ConductionData,
-} from "./conduction-structures";
+import { attachMotion } from "../motion/motion-geometry";
+import { CONDUCTION_STRUCTURES, type ConductionData } from "./conduction-structures";
 
 /** Lados de cada tubo. Seis es lo que el script de generación valida —el
  * anillo de seis puntos alrededor del eje—, y un tubo de medio milímetro no
@@ -46,39 +42,26 @@ function progressAt(arc: number[], progress: number[], u: number): number {
   return progress[progress.length - 1];
 }
 
-/** Construye un `BufferGeometry` por cámara con todos los tubos que cuelgan de
- * ella, fundidos en uno.
+/** Todos los tubos de la conducción, fundidos en una sola geometría.
  *
  * Fundirlos no es una optimización prematura: la red de Purkinje son más de
  * cien trayectos, y un tubo por malla serían cien llamadas de dibujo por
- * fotograma para algo que se mueve como un solo objeto. Con cuatro mallas la
- * capa entera cuesta cuatro.
+ * fotograma para algo que se mueve como un solo objeto.
  *
- * Los vértices quedan relativos al pivote de su cámara, que es la posición del
- * nodo en el `.glb`: el grupo que los contiene se coloca en ese pivote y
- * recibe la misma escala que la cámara, así que la conducción se deforma con
- * ella exactamente. Se construye una vez, al cargar el modelo; nada de esto
- * corre durante la reproducción. */
-export function buildConductionGeometries(
-  data: ConductionData,
-  pivots: Record<ConductionChamber, Vector3>
-): Record<ConductionChamber, BufferGeometry | null> {
-  const parts: Record<ConductionChamber, BufferGeometry[]> = {
-    RightAtrium: [],
-    LeftAtrium: [],
-    RightVentricle: [],
-    LeftVentricle: [],
-  };
+ * Los vértices quedan en coordenadas de la escena y llevan las dos sístoles como
+ * poses (`attachMotion`), las mismas que la pared que los contiene. Por eso basta
+ * una geometría para las cuatro cámaras y no hay uniones que puedan abrirse entre
+ * el nodo AV y el His. Se construye una vez; nada de esto corre durante la
+ * reproducción. */
+export function buildConductionGeometry(data: ConductionData): BufferGeometry {
+  const tubes: BufferGeometry[] = [];
 
   CONDUCTION_STRUCTURES.forEach((structure, structureIndex) => {
     const entry = data.structures[structure];
     const radius = entry.radius_mm / MM_PER_UNIT;
     for (const path of entry.paths) {
       if (path.points.length < 2) continue;
-      const pivot = pivots[path.chamber];
-      const points = path.points.map(
-        ([x, y, z]) => new Vector3(x - pivot.x, y - pivot.y, z - pivot.z)
-      );
+      const points = path.points.map(([x, y, z]) => new Vector3(x, y, z));
       const curve = new CatmullRomCurve3(points);
       const segments = Math.max(2, (points.length - 1) * SEGMENTS_PER_POINT);
       const tube = new TubeGeometry(curve, segments, radius, TUBE_SIDES, false);
@@ -97,24 +80,13 @@ export function buildConductionGeometries(
       }
       tube.setAttribute(PROGRESS_ATTRIBUTE, new BufferAttribute(progress, 1));
       tube.setAttribute(STRUCTURE_ATTRIBUTE, new BufferAttribute(structureIds, 1));
-      parts[path.chamber].push(tube);
+      tubes.push(tube);
     }
   });
 
-  const result = {} as Record<ConductionChamber, BufferGeometry | null>;
-  for (const chamber of CONDUCTION_CHAMBERS) {
-    const tubes = parts[chamber];
-    if (tubes.length === 0) {
-      result[chamber] = null;
-      continue;
-    }
-    const merged = mergeGeometries(tubes, false);
-    for (const tube of tubes) tube.dispose();
-    if (merged === null) {
-      throw new Error(`No se pudieron fundir los tubos de ${chamber}`);
-    }
-    merged.computeBoundingSphere();
-    result[chamber] = merged;
-  }
-  return result;
+  const merged = mergeGeometries(tubes, false);
+  for (const tube of tubes) tube.dispose();
+  if (merged === null) throw new Error("No se pudieron fundir los tubos de la conducción");
+  attachMotion(merged);
+  return merged;
 }

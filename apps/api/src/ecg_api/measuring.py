@@ -133,12 +133,14 @@ def measurements_payload(
     # huecos, que es exactamente lo correcto — una FV no tiene PR ni QT.
     events = source.events(t_start_s, t_end_s) if hasattr(source, "events") else []
 
+    pairs_by_index = getattr(source, "pairs_by_index", False)
     result = measure(
         events,
         signal_v,
         window.sample_rate_hz,
         pr_is_measurable=pr_is_measurable,
         atrial_rate_is_measurable=atrial_activity is AtrialActivity.ORGANIZED,
+        pairs_by_index=pairs_by_index,
     )
     qtc_s = qtc_bazett_s(result.qt_s, result.rr_mean_s)
 
@@ -152,6 +154,7 @@ def measurements_payload(
             result.atrial_rate_hz,
             result.ventricular_rate_hz,
             dissociated=getattr(source, "is_dissociated", False),
+            pairs_by_index=pairs_by_index,
         ),
         "values": {
             "atrial_rate_bpm": _bpm(result.atrial_rate_hz),

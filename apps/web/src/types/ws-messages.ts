@@ -130,6 +130,9 @@ export interface MeasurementsMessage {
    * puede distinguir «no medible» de «todavía no medido». */
   atrial_activity: AtrialActivityName;
   av_relationship: AvRelationship | null;
+  /** Son las últimas válidas, mientras una fuente recién reconstruida acumula
+   * señal. */
+  stale?: boolean;
 }
 
 /** Acuse de una administracion concreta. Llega antes que el
@@ -186,6 +189,12 @@ export interface ValveEventPayload {
   t_close_semilunar_s: number;
   t_open_av_s: number;
   index: number;
+  /** Cuánta sangre se mueve entre esos instantes (fase I): qué fracción del
+   * ventrículo lleno expulsa este latido, qué parte del llenado posterior es
+   * pasiva y con qué rapidez entra. Ausentes en sesiones anteriores. */
+  ejection_fraction?: number;
+  passive_filling_fraction?: number;
+  filling_time_constant_s?: number;
 }
 
 /** Un tramo del recorrido de un impulso: qué estructura y entre qué dos

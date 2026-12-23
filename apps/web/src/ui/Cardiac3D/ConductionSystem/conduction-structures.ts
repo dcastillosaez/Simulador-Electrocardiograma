@@ -19,8 +19,8 @@ export const CONDUCTION_STRUCTURES = [
 
 export type ConductionStructure = (typeof CONDUCTION_STRUCTURES)[number];
 
-/** Las cámaras de las que cuelga cada trayecto. Cada una es un grupo de la
- * escena con el pivote de su nodo y su misma fila de deformación. */
+/** La cámara en cuya pared va cada trayecto. Es información, no estructura: todos
+ * se mueven con el mismo campo que la pared. */
 export const CONDUCTION_CHAMBERS = [
   "RightAtrium",
   "LeftAtrium",
@@ -43,12 +43,10 @@ export interface ConductionData {
   seed: number;
   purkinje_max_segments: number;
   didactic: ConductionStructure[];
-  pivots: Record<ConductionChamber, [number, number, number]>;
   landmarks: {
     av_his_junction: [number, number, number];
     his_right_bundle_junction: [number, number, number];
   };
-  junction_gap_mm: { av_his: number; his_right_bundle: number };
   cycle_points: [number, number][];
   structures: Record<
     ConductionStructure,

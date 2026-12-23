@@ -8,7 +8,6 @@ from ecg_engine.catalog import AtrialActivity
 from ecg_engine.measurements import (
     DISSOCIATED,
     VARIABLE,
-    Measurements,
     av_relationship,
     measure,
     qtc_bazett_s,

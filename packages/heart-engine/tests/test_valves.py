@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from ecg_engine.mechanics import (
@@ -160,4 +162,32 @@ def test_el_payload_redondea_a_milisegundos():
         "t_close_semilunar_s",
         "t_open_av_s",
         "index",
+        "ejection_fraction",
+        "passive_filling_fraction",
+        "filling_time_constant_s",
     }
+
+
+def test_cada_latido_lleva_cuanta_sangre_mueve():
+    """El cliente no decide cuánto se vacía el ventrículo: lo dice el perfil y
+    viaja con los instantes del mismo latido."""
+    profile = replace(
+        NORMAL_PROFILE,
+        ejection_fraction=0.4512,
+        passive_filling_fraction=0.7,
+        filling_time_constant_s=0.09,
+    )
+
+    (valve,) = derive_valve_events([_ventricular_contraction()], profile)
+    payload = valve.as_payload()
+
+    assert payload["ejection_fraction"] == 0.451
+    assert payload["passive_filling_fraction"] == 0.7
+    assert payload["filling_time_constant_s"] == 0.09
+
+
+def test_el_corazon_sano_expulsa_dentro_de_lo_normal():
+    # 0,52-0,72 en reposo (ASE/EACVI, 2015).
+    assert 0.52 <= NORMAL_PROFILE.ejection_fraction <= 0.72
+    # La patada auricular pone el resto del llenado, en torno a un quinto.
+    assert 0.7 <= NORMAL_PROFILE.passive_filling_fraction <= 0.85

@@ -10,7 +10,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.schema import CreateTable
 
 from ecg_api.db.base import Base, get_engine
-from ecg_api.db.models import DrugAdministrationRow, RhythmRow, SessionRow
+from ecg_api.db.models import RhythmRow, SessionRow
 
 
 def _ddl(tabla, dialecto) -> str:

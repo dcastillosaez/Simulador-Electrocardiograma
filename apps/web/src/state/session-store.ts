@@ -35,6 +35,8 @@ export interface SessionStoreState {
   /** Relacion entre las dos frecuencias: un ratio de conduccion, `variable`,
    * `dissociated`, o `null` si falta alguna de las dos. */
   avRelationship: string | null;
+  /** Las medidas pintadas son provisionales (fuente recién reconstruida). */
+  measurementsStale: boolean;
 
   /** Farmacos vivos ahora mismo, tal y como los publica el servidor a 1 Hz.
    * Vacio no significa «todavia no ha llegado nada»: significa que no hay
@@ -76,6 +78,7 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
   measurements: null,
   atrialActivity: null,
   avRelationship: null,
+  measurementsStale: false,
   activeDrugs: [],
   interactions: [],
   physiology: null,
@@ -98,6 +101,7 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
         measurements: null,
         atrialActivity: null,
         avRelationship: null,
+        measurementsStale: false,
         activeDrugs: [],
         interactions: [],
         physiology: null,
@@ -120,6 +124,7 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
         measurements: null,
         atrialActivity: null,
         avRelationship: null,
+        measurementsStale: false,
         // Un `start` es una sesion nueva: no puede heredar la adrenalina de
         // la anterior, igual que no hereda sus medidas.
         activeDrugs: [],
@@ -137,6 +142,7 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
         measurements: message.values,
         atrialActivity: message.atrial_activity,
         avRelationship: message.av_relationship,
+        measurementsStale: message.stale === true,
       });
     const onPharmacology = (message: SessionRuntimeEvents["pharmacology"]) =>
       set({

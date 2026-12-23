@@ -314,6 +314,39 @@ def circulation_adjusted(
     )
 
 
+#: Volumen sistólico del adulto sano, el que corresponde a la fracción de
+#: eyección que declara el perfil de cada ritmo.
+REFERENCE_STROKE_VOLUME_ML = 70.0
+
+#: Límites entre los que se mueve la fracción de eyección: por debajo del 12 %
+#: no hay circulación que sostener y por encima del 68 % el ventrículo se
+#: cierra del todo. Son además los que el modelo 3D sabe representar.
+EJECTION_FRACTION_RANGE = (0.12, 0.68)
+
+
+def pumping_profile(
+    state: PhysiologyState, profile: MechanicalProfile
+) -> MechanicalProfile:
+    """El perfil del ritmo con lo que este paciente expulsa de verdad.
+
+    El volumen sistólico ya lo calcula la farmacología, a partir del basal del
+    paciente y de lo que lleva puesto, y es la cifra que enseña el panel. El
+    corazón 3D tiene que vaciarse en la misma proporción, o la dobutamina
+    subiría el número sin que el ventrículo hiciera nada.
+
+    La cuenta supone que el ventrículo lleno mide siempre lo mismo y que lo
+    que cambia es cuánto se vacía. En una hipovolemia es al revés —se vacía
+    bien un ventrículo pequeño— y este modelo no lo distingue.
+    """
+    if profile.ventricular_mode is not ContractionMode.SYNCHRONOUS:
+        return profile
+    low, high = EJECTION_FRACTION_RANGE
+    fraction = (
+        profile.ejection_fraction * state.stroke_volume_ml / REFERENCE_STROKE_VOLUME_ML
+    )
+    return replace(profile, ejection_fraction=min(high, max(low, fraction)))
+
+
 def project(
     params: EngineParams,
     state: PhysiologyState,

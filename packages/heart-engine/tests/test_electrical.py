@@ -14,8 +14,8 @@ import pytest
 
 from ecg_engine.catalog import RHYTHM_IDS, get_rhythm
 from ecg_engine.measurements import measure
-from ecg_engine.patient import AvConduction, PatientSpec, build_patient_source
-from ecg_engine.types import CardiacEvent, EventKind, ImpulseOrigin
+from ecg_engine.patient import PatientSpec, build_patient_source
+from ecg_engine.types import EventKind, ImpulseOrigin
 from heart_engine import derive_electrical_impulses, load_activation_timing
 
 TOLERANCE_S = 0.002

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # puerto cae dentro de un rango que Windows reserva para si (ver
     # apps/web/vite.config.ts). Se mantienen los dos para no romper a quien
     # arranque el frontend en una maquina donde el 5173 si esta libre.
-    cors_origins: str = "http://localhost:5600,http://localhost:5173"
+    cors_origins: str = "http://localhost:5600,http://localhost:5173,http://127.0.0.1:5600"
 
     # --- Aforo del WebSocket -------------------------------------------
     # Un solo worker sostiene todas las simulaciones (ver main.py), asi que

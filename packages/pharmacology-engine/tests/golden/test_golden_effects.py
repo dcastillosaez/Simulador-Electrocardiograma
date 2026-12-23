@@ -11,7 +11,6 @@ Si un ajuste de catálogo rompe uno de estos tests, el ajuste está mal.
 
 from __future__ import annotations
 
-import pytest
 
 from pharmacology_engine import (
     PatientBaseline,

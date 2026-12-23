@@ -26,7 +26,7 @@ from .renderer import (
     render_events,
     time_grid,
 )
-from .types import N_LEADS, AxisParams, CardiacEvent, EventKind, VariabilityParams
+from .types import N_LEADS, AxisParams, CardiacEvent, VariabilityParams
 
 
 class _Train(Protocol):

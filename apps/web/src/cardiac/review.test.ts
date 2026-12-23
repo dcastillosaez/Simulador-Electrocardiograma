@@ -6,7 +6,8 @@ import { CardiacTimeline } from "./cardiac-timeline";
 import { ValveTimeline } from "./valve-timeline";
 import { ElectricalTimeline } from "./electrical-timeline";
 import { phaseAt } from "./electrical-phase";
-import { excursionFor } from "../ui/Cardiac3D/chamber-excursion";
+import { VolumeTimeline } from "./volume-timeline";
+import { atrialContraction } from "../ui/Cardiac3D/cardiac-motion";
 import type { ElectricalImpulsePayload } from "../types/ws-messages";
 
 function impulse(index: number, t0: number): ElectricalImpulsePayload {
@@ -142,7 +143,7 @@ describe("la pose es función pura del tiempo", () => {
     const states = new HeartStateTimeline();
     states.push({ ...STATE, atrial_mode: "fibrillating", atrial_amplitude: 0.06, flutter_hz: 7 }, 0);
     const timeline = new CardiacTimeline();
-    const at = (t: number) => excursionFor("atria", t, timeline, states.valuesAt(t));
+    const at = (t: number) => atrialContraction(t, timeline, states.valuesAt(t));
     const direct = at(3.21);
     for (let t = 9; t > 3.21; t -= 0.13) at(t);
     expect(at(3.21)).toBe(direct);
@@ -156,8 +157,9 @@ describe("retención acotada", () => {
     const valves = new ValveTimeline();
     const electrical = new ElectricalTimeline();
     const states = new HeartStateTimeline();
+    const volumes = new VolumeTimeline();
     const rr = 60 / 72;
-    let maxSizes = [0, 0, 0, 0];
+    let maxSizes = [0, 0, 0, 0, 0];
     const hours = 8 * 3600;
     // Se simula a saltos de un latido; la poda corre cada dos segundos como
     // en `useCardiacTimeline`.
@@ -168,15 +170,15 @@ describe("retención acotada", () => {
         [{ chamber: "ventricles", t_start_s: t + 0.175, t_peak_s: t + 0.3, t_end_s: t + 0.5, amplitude: 1, index: i }],
         0
       );
-      valves.push(
-        [{ t_close_av_s: t + 0.175, t_open_semilunar_s: t + 0.22, t_close_semilunar_s: t + 0.5, t_open_av_s: t + 0.57, index: i }],
-        0
-      );
+      const valve = { t_close_av_s: t + 0.175, t_open_semilunar_s: t + 0.22, t_close_semilunar_s: t + 0.5, t_open_av_s: t + 0.57, index: i };
+      valves.push([valve], 0);
+      volumes.push([], [valve], 0);
       states.push({ ...STATE, heart_rate_bpm: 72 + (i % 2) }, t);
       if (t >= nextPrune) {
         const horizon = t - retentionS - 1;
         cardiac.prune(horizon);
         valves.prune(horizon);
+        volumes.prune(horizon);
         electrical.prune(horizon);
         states.prune(horizon);
         nextPrune += 2;
@@ -186,6 +188,7 @@ describe("retención acotada", () => {
         Math.max(maxSizes[1], valves.size),
         Math.max(maxSizes[2], electrical.size),
         Math.max(maxSizes[3], states.size),
+        Math.max(maxSizes[4], volumes.size),
       ];
     }
     // Once segundos de historia más los dos entre podas, a 1,2 latidos por

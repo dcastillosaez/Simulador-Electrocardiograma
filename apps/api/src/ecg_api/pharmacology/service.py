@@ -14,6 +14,7 @@ from ecg_engine import EngineParams
 from ecg_engine.mechanics import MechanicalProfile, NORMAL_PROFILE
 from pharmacology_engine import (
     DrugAdministration,
+    PatientBaseline,
     PharmacologyEngine,
     PhysiologyState,
     Route,
@@ -27,6 +28,7 @@ from .projection import (
     engine_pulse_bpm,
     engine_sinus_bpm,
     project,
+    pumping_profile,
 )
 
 
@@ -115,6 +117,10 @@ class PharmacologySession:
 
     def physiology_at(self, t_s: float) -> PhysiologyState:
         return self._engine.physiology_at(t_s)
+
+    def pumping_profile_at(self, t_s: float) -> MechanicalProfile:
+        """El perfil mecánico con el que late el corazón 3D en `t_s`."""
+        return pumping_profile(self._engine.physiology_at(t_s), self._profile)
 
     def engine_params_at(self, t_s: float) -> EngineParams:
         """Parámetros con los que el motor de señal debe generar en `t_s`.

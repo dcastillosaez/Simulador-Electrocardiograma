@@ -8,3 +8,9 @@
 # Los scripts de shell, al contrario: un CRLF en la primera linea deja el
 # shebang apuntando a "/bin/sh\r", que no existe.
 *.sh text eol=lf
+
+# `docs/fase-i/build-chambers.py --check` compara estos dos byte a byte con lo
+# que regenera, y los escribe con finales de linea de Unix.
+apps/web/src/ui/Cardiac3D/blood/flow-paths.json text eol=lf
+apps/web/src/ui/Cardiac3D/motion/heart-motion.json text eol=lf
+*.glb binary
