@@ -77,7 +77,7 @@ export function attachActivation(name: string, geometry: BufferGeometry): boolea
   return true;
 }
 
-/** Uniformes de la activación, compartidos por los materiales de las cinco
+/** Uniformes de la activación, compartidos por los materiales de las cuatro
  * mallas. Uno por tejido:
  *
  *   x  segundos desde que empezó el tramo, o negativo si no hay ninguno

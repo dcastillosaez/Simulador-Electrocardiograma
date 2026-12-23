@@ -3,11 +3,11 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Vector3 } from "three";
 import { SegmentedControl, Slider } from "@ui-system";
-import { HEART_GROUPS, type HeartGroup } from "./heart-appearance";
+import { BLOOD_APPEARANCE, HEART_GROUPS, type HeartGroup } from "./heart-appearance";
 import {
   CUT_AXIS_LABELS,
   CUT_AXIS_ORDER,
-  DEFAULT_CUT_POSITION,
+  CUT_AXES,
   MAX_CUT_POSITION,
   MIN_CUT_POSITION,
   type ActiveCut,
@@ -22,6 +22,7 @@ import {
   MIN_ZOOM_DISTANCE,
   presetDistance,
   presetPosition,
+  presetTarget,
   type CameraPreset,
 } from "./HeartCamera";
 import { HeartModel } from "./HeartModel";
@@ -31,6 +32,8 @@ import {
   NO_CYCLE_LABEL,
   ValveReadout,
   apertureLabel,
+  volumeLabel,
+  type ValveHandle,
   type ValveHandles,
 } from "./ValveReadout";
 import { useCardiacTimeline, type UseCardiacTimelineResult } from "./useCardiacTimeline";
@@ -46,23 +49,26 @@ import type { SessionRuntime } from "../../simulation-runtime/session-runtime";
 import styles from "./HeartScene.module.css";
 
 const PRESET_LABELS: Record<CameraPreset, string> = {
-  anterior: "Anterior",
-  posterior: "Posterior",
+  anterior: "Ant.",
+  posterior: "Post.",
   left: "Izq.",
   right: "Der.",
   superior: "Sup.",
   inferior: "Inf.",
+  fourChamber: "4 cám.",
 };
 
 const PRESET_OPTIONS = (Object.keys(CAMERA_PRESETS) as CameraPreset[]).map(
   (value) => ({ value, label: PRESET_LABELS[value] })
 );
 
+/** El mismo rojo que la sangre del modelo: la barra mide lo que se ve dentro. */
+const LEFT_BLOOD = `#${BLOOD_APPEARANCE.systemic.fluid.toString(16).padStart(6, "0")}`;
+
 const GROUP_LABELS: Record<HeartGroup, string> = {
   ventricles: "Ventrículos",
   atria: "Aurículas",
   vessels: "Grandes vasos",
-  myocardium: "Miocardio",
   valves: "Válvulas",
   conduction: "Conducción",
 };
@@ -83,7 +89,13 @@ function LocalClipping() {
   return null;
 }
 
-const SCENE_ORIGIN = new Vector3();
+/** Opacidad de la pared mientras nadie toca el mando. Entera, deja ver lo que
+ * hay dentro: un corazón es un recipiente, y opaco parece un bloque. Cortado ya se
+ * ve el interior por la sección, y la pared opaca es la que se entiende. */
+const GLASS_WALL = 0.4;
+
+/** Lo que hay que decir de las partículas mientras se ven. */
+const BLOOD_NOTICE = "Partículas orientativas: no son glóbulos.";
 
 /** Lo mínimo que necesitamos de `OrbitControls` sin importar su tipo. */
 interface OrbitLike {
@@ -115,7 +127,7 @@ function AspectFraming({ preset }: { preset: CameraPreset }) {
   useEffect(() => {
     if (width <= 0 || height <= 0) return;
     const required = presetDistance(preset, width / height);
-    const target = controls?.target ?? SCENE_ORIGIN;
+    const target = controls?.target ?? new Vector3(...presetTarget(preset));
     const offset = camera.position.clone().sub(target);
     const zoom = offset.length() / framedDistance.current;
     framedDistance.current = required;
@@ -159,26 +171,49 @@ export function HeartScene({
   const ownClock = useMemo(() => new PlaybackClock(runtime.buffer), [runtime]);
   const clock = sharedClock ?? ownClock;
   const own = useCardiacTimeline(runtime, clock, cardiac === undefined);
-  const { timeline, valves, electrical, heartStates, heartState } = cardiac ?? own;
+  const { timeline, valves, volumes, electrical, heartStates, heartState } = cardiac ?? own;
   const [preset, setPreset] = useState<CameraPreset>(DEFAULT_PRESET);
   const [isolated, setIsolated] = useState<ReadonlySet<HeartGroup>>(new Set());
-  const [opacity, setOpacity] = useState(1);
-  const [myocardium, setMyocardium] = useState(false);
-  // Apagada por defecto, como el miocardio: es una capa que se enciende a
-  // propósito, y sus vías auriculares y su red de Purkinje son un esquema.
+  // `null` mientras no se mueva el mando: la escena elige.
+  const [chosenOpacity, setChosenOpacity] = useState<number | null>(null);
+  const [blood, setBlood] = useState(true);
+  // Apagada por defecto: es una capa que se enciende a propósito, y sus vías auriculares y su red de Purkinje son un esquema.
   const [conduction, setConduction] = useState(false);
   const conductionUniforms = useMemo(() => createConductionUniforms(), []);
   // Un corte por eje, cada uno con su profundidad. `null` es apagado.
   const [cuts, setCuts] = useState<Record<CutAxis, number | null>>({
+    fourChamber: null,
     coronal: null,
     transversal: null,
     sagittal: null,
   });
 
-  const toggleCut = useCallback((axis: CutAxis) => {
+  const toggleCut = useCallback(
+    (axis: CutAxis) => {
+      const opening = cuts[axis] === null;
+      setCuts((current) => ({
+        ...current,
+        [axis]: opening ? CUT_AXES[axis].defaultPosition : null,
+      }));
+      // El de cuatro cámaras es oblicuo y desde cualquier otra vista se ve de
+      // canto: se abre ya de frente.
+      if (axis === "fourChamber") {
+        setPreset((current) =>
+          opening ? "fourChamber" : current === "fourChamber" ? DEFAULT_PRESET : current
+        );
+      }
+    },
+    [cuts]
+  );
+
+  // Y al revés: esa vista encuadra la sección, así que elegirla abre el corte.
+  // Salir de ella no lo cierra, para poder mirarlo desde otro lado.
+  const choosePreset = useCallback((next: CameraPreset) => {
+    setPreset(next);
+    if (next !== "fourChamber") return;
     setCuts((current) => ({
       ...current,
-      [axis]: current[axis] === null ? DEFAULT_CUT_POSITION : null,
+      fourChamber: current.fourChamber ?? CUT_AXES.fourChamber.defaultPosition,
     }));
   }, []);
 
@@ -196,10 +231,16 @@ export function HeartScene({
       })),
     [cuts]
   );
+  const conductionShown = conduction || isolated.has("conduction");
+  // Con la conducción encendida la pared sigue translúcida aunque haya corte: va
+  // dentro del músculo.
+  const wallOpacity =
+    chosenOpacity ?? (activeCuts.length > 0 && !conductionShown ? 1 : GLASS_WALL);
   const scaleBarRef = useRef<HTMLDivElement>(null);
   const scaleLabelRef = useRef<HTMLSpanElement>(null);
   const phaseRef = useRef<HTMLSpanElement>(null);
   const valveHandles = useRef<ValveHandles>({});
+  const volumeHandle = useRef<ValveHandle>({ fill: null, state: null });
 
   // Las devoluciones de llamada que enganchan cada fila del panel con su
   // hueco. Memoizadas por dos: React llama a una `ref` con `null` y luego con
@@ -277,9 +318,11 @@ export function HeartScene({
           heartStates={heartStates}
           valves={valves}
           timeline={timeline}
+          volumes={volumes}
           heartState={heartState}
           phaseRef={phaseRef}
           handles={valveHandles}
+          volumeHandle={volumeHandle}
         />
 
         <hemisphereLight args={["#fff4ee", "#2b2233", 0.55]} />
@@ -293,15 +336,16 @@ export function HeartScene({
             heartStates={heartStates}
             timeline={timeline}
             valves={valves}
+            volumes={volumes}
             electrical={electrical}
             heartState={heartState}
             isolated={isolated}
-            opacity={opacity}
-            showMyocardium={myocardium}
+            wallOpacity={wallOpacity}
+            showBlood={blood}
             cuts={activeCuts}
             // Aislar la conducción la enciende: aislar algo que no se ve
             // dejaría el corazón en fantasma y nada delante.
-            showConduction={conduction || isolated.has("conduction")}
+            showConduction={conductionShown}
             conductionUniforms={conductionUniforms}
             selectedStructure={selectedStructure}
             onSelectStructure={onSelectStructure}
@@ -315,6 +359,7 @@ export function HeartScene({
           // de la escena y `AspectFraming` no puede leer su objetivo ni
           // avisarles de que ha movido la cámara.
           makeDefault
+          target={presetTarget(preset)}
           enablePan
           enableZoom
           autoRotate={false}
@@ -347,14 +392,14 @@ export function HeartScene({
             label="Vista"
             value={preset}
             options={PRESET_OPTIONS}
-            onChange={setPreset}
+            onChange={choosePreset}
           />
         </div>
 
-        {/* Estado de las cuatro válvulas y fase del ciclo. En el corazón entero
-            las válvulas quedan dentro de las cavidades y no se ven; esto deja
-            leer desde el primer momento que la mitral se cierra con el QRS, y
-            el botón «Válvulas» sirve para comprobarlo en el modelo.
+        {/* Fase del ciclo, volumen de los ventrículos y estado de las cuatro
+            válvulas. Es lo mismo que se ve en el modelo, escrito: deja leer que
+            la mitral se cierra con el QRS y que en las dos fases isovolumétricas
+            el volumen no cambia.
 
             `aria-hidden`, como la barra de escala y por el mismo motivo: un
             valor que cambia sesenta veces por segundo no se puede leer en voz
@@ -368,6 +413,26 @@ export function HeartScene({
           <span ref={phaseRef} className={styles.valvePhase}>
             {NO_CYCLE_LABEL}
           </span>
+          <div className={styles.valveRow}>
+            <span className={styles.valveName}>Ventrículos</span>
+            <span className={styles.valveTrack}>
+              <span
+                ref={(element) => {
+                  volumeHandle.current.fill = element;
+                }}
+                className={styles.bloodFill}
+                style={{ backgroundColor: LEFT_BLOOD }}
+              />
+            </span>
+            <span
+              ref={(element) => {
+                volumeHandle.current.state = element;
+              }}
+              className={styles.valveState}
+            >
+              {volumeLabel(1)}
+            </span>
+          </div>
           {VALVE_ORDER.map((valve) => (
             <div key={valve} className={styles.valveRow}>
               <span className={styles.valveName}>{HEART_VALVES[valve].label}</span>
@@ -408,17 +473,16 @@ export function HeartScene({
               </button>
             ))}
           </div>
-          {/* El miocardio aparte de los grupos de aislar: no es una alternativa
-              a las cámaras sino una capa que las envuelve, y encenderla tiene
-              que ser deliberado porque es geometría sintetizada. */}
-          <div className={styles.groups}>
+          {/* Las capas, aparte de los grupos de aislar: no son alternativas a las
+              cámaras sino lo que llevan dentro. */}
+          <div className={styles.groups} role="group" aria-label="Capas">
             <button
               type="button"
-              className={`${styles.group} ${myocardium ? styles.groupActive : ""}`}
-              aria-pressed={myocardium}
-              onClick={() => setMyocardium((on) => !on)}
+              className={`${styles.group} ${blood ? styles.groupActive : ""}`}
+              aria-pressed={blood}
+              onClick={() => setBlood((on) => !on)}
             >
-              Miocardio
+              Sangre
             </button>
             <button
               type="button"
@@ -435,10 +499,9 @@ export function HeartScene({
           {/* La advertencia va pegada a la capa y solo cuando se ve: una
               animación convincente parece más exacta de lo que es, y quien la
               mira tiene que saber qué parte es esquema. */}
-          {(conduction || isolated.has("conduction")) && (
-            <p className={styles.didactic}>{DIDACTIC_NOTICE}</p>
-          )}
-          {/* Los tres planos son combinables, no alternativas: Three.js conserva
+          {blood && <p className={styles.didactic}>{BLOOD_NOTICE}</p>}
+          {conductionShown && <p className={styles.didactic}>{DIDACTIC_NOTICE}</p>}
+          {/* Los planos son combinables, no alternativas: Three.js conserva
               la geometría que está del lado bueno de todos, así que dos abren
               una esquina y tres un octante. */}
           <div className={styles.groups} role="group" aria-label="Planos de corte">
@@ -470,12 +533,12 @@ export function HeartScene({
           ))}
           <Slider
             key="opacity"
-            label="Opacidad"
-            value={opacity}
-            min={0.15}
+            label="Opacidad de la pared"
+            value={wallOpacity}
+            min={0.1}
             max={1}
             step={0.05}
-            onChange={setOpacity}
+            onChange={setChosenOpacity}
           />
         </div>
 

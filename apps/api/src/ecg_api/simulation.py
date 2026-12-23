@@ -418,7 +418,7 @@ class SimulationManager:
 
         return cardiac_events_payload(
             events=events,
-            profile=profile,
+            profile=self.pharmacology.pumping_profile_at(t_end_s),
             rr_s=rr_s,
             t_start_s=t_start_s,
             t_end_s=t_end_s,

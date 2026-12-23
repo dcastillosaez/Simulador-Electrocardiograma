@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAperture } from "./ValveAnimator";
+import { VALVE_WEIGHTS, applyAperture } from "./ValveAnimator";
 import {
   VALVE_LEAFLET_NAMES,
   type MorphableLike,
@@ -13,7 +13,6 @@ function nodes(): ValveNodes {
       {
         name,
         children: [],
-        scale: { x: 1, y: 1, z: 1 },
         morphTargetInfluences: [0, 0],
       },
     ])
@@ -109,5 +108,26 @@ describe("applyAperture", () => {
 
     expect(influence(target, "MitralAnterior")).toBe(0.5);
     expect(bulge(target, "MitralAnterior")).toBeUndefined();
+  });
+
+  it("lleva la postura del corazón a la valva, y la corrige según lo abierta que esté", () => {
+    // La mitral se abre con el ventrículo todavía encogido. Abierta está más
+    // adentro que cerrada, y ahí el corazón se mueve distinto.
+    const target = nodes();
+    for (const name of VALVE_LEAFLET_NAMES) {
+      (target as Record<string, MorphableLike>)[name].morphTargetInfluences = [0, 0, 0, 0, 0];
+    }
+
+    applyAperture(
+      target,
+      { atrioventricular: 0.5, semilunar: 0 },
+      { ventricles: 0.8, atria: 0.2 }
+    );
+
+    const mitral = target.MitralAnterior.morphTargetInfluences!;
+    expect(mitral[VALVE_WEIGHTS.ventricles]).toBe(0.8);
+    expect(mitral[VALVE_WEIGHTS.atria]).toBe(0.2);
+    expect(mitral[VALVE_WEIGHTS.openVentricles]).toBeCloseTo(0.4, 12);
+    expect(target.AorticLeft.morphTargetInfluences![VALVE_WEIGHTS.openVentricles]).toBe(0);
   });
 });

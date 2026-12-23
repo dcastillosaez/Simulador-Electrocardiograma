@@ -1,86 +1,59 @@
+import { Mesh } from "three";
 import { describe, expect, it } from "vitest";
-import { applyExcursion } from "./HeartAnimator";
-import { HEART_NODE_NAMES, type HeartNodes } from "./heart-nodes";
+import { applyPose, followPose, type PosableMesh } from "./HeartAnimator";
 
-function nodes(): HeartNodes {
-  const result = {} as HeartNodes;
-  for (const name of HEART_NODE_NAMES) {
-    result[name] = { name, children: [], scale: { x: 1, y: 1, z: 1 } };
-  }
-  return result;
-}
+const wall = (): PosableMesh => ({
+  morphTargetInfluences: [0, 0],
+  slots: { ventricles: 0, atria: 1, openVentricles: null },
+});
 
-describe("applyExcursion", () => {
-  it("en reposo deja todo a escala unidad", () => {
-    const heart = nodes();
+describe("applyPose", () => {
+  it("escribe las dos sístoles en todas las mallas", () => {
+    const meshes = [wall(), wall()];
 
-    applyExcursion(heart, { atria: 0, ventricles: 0 });
+    applyPose(meshes, { ventricles: 0.8, atria: 0.3 });
 
-    for (const name of HEART_NODE_NAMES) {
-      expect(heart[name].scale.y).toBeCloseTo(1, 5);
-    }
+    for (const mesh of meshes) expect(mesh.morphTargetInfluences).toEqual([0.8, 0.3]);
   });
 
-  it("acorta el ventrículo en el eje largo al contraerse", () => {
-    const heart = nodes();
+  it("es idempotente: aplicar dos veces la misma postura no acumula", () => {
+    const mesh = wall();
 
-    applyExcursion(heart, { atria: 0, ventricles: 1 });
+    applyPose([mesh], { ventricles: 1, atria: 0 });
+    applyPose([mesh], { ventricles: 1, atria: 0 });
 
-    expect(heart.LeftVentricle.scale.y).toBeLessThan(1);
+    expect(mesh.morphTargetInfluences).toEqual([1, 0]);
   });
 
-  it("engorda el ventrículo en el eje radial al contraerse", () => {
-    const heart = nodes();
+  it("acepta el temblor negativo de una aurícula que fibrila", () => {
+    const mesh = wall();
 
-    applyExcursion(heart, { atria: 0, ventricles: 1 });
+    applyPose([mesh], { ventricles: 0, atria: -0.06 });
 
-    expect(heart.LeftVentricle.scale.x).toBeGreaterThan(1);
-    expect(heart.LeftVentricle.scale.z).toBeGreaterThan(1);
+    expect(mesh.morphTargetInfluences).toEqual([0, -0.06]);
   });
 
-  it("la aurícula se deforma menos que el ventrículo", () => {
-    const heart = nodes();
+  it("escribe en los huecos que diga cada malla", () => {
+    const mesh: PosableMesh = {
+      morphTargetInfluences: [9, 9, 0, 0],
+      slots: { ventricles: 2, atria: 3, openVentricles: null },
+    };
 
-    applyExcursion(heart, { atria: 1, ventricles: 1 });
+    applyPose([mesh], { ventricles: 1, atria: 0.5 });
 
-    const auricula = 1 - heart.LeftAtrium.scale.y;
-    const ventriculo = 1 - heart.LeftVentricle.scale.y;
-    expect(auricula).toBeLessThan(ventriculo);
+    expect(mesh.morphTargetInfluences).toEqual([9, 9, 1, 0.5]);
   });
+});
 
-  it("la contracción auricular no mueve los ventrículos", () => {
-    const heart = nodes();
+describe("followPose", () => {
+  it("quien sigue se deforma con el mismo array, no con una copia", () => {
+    const leader = new Mesh();
+    leader.morphTargetInfluences = [0, 0];
+    const follower = new Mesh();
 
-    applyExcursion(heart, { atria: 1, ventricles: 0 });
+    followPose(follower, leader);
+    leader.morphTargetInfluences[0] = 0.7;
 
-    expect(heart.LeftVentricle.scale.y).toBeCloseTo(1, 5);
-    expect(heart.RightVentricle.scale.y).toBeCloseTo(1, 5);
-  });
-
-  it("los grandes vasos apenas se mueven", () => {
-    const heart = nodes();
-
-    applyExcursion(heart, { atria: 1, ventricles: 1 });
-
-    expect(Math.abs(1 - heart.Aorta.scale.y)).toBeLessThan(0.02);
-  });
-
-  it("es idempotente: aplicar dos veces el mismo valor no acumula", () => {
-    const heart = nodes();
-
-    applyExcursion(heart, { atria: 0, ventricles: 1 });
-    const primera = heart.LeftVentricle.scale.y;
-    applyExcursion(heart, { atria: 0, ventricles: 1 });
-
-    expect(heart.LeftVentricle.scale.y).toBeCloseTo(primera, 6);
-  });
-
-  it("acepta excursión negativa sin invertir la geometría", () => {
-    // El temblor de una fibrilación oscila en torno a cero.
-    const heart = nodes();
-
-    applyExcursion(heart, { atria: -0.06, ventricles: 0 });
-
-    expect(heart.LeftAtrium.scale.y).toBeGreaterThan(0);
+    expect(follower.morphTargetInfluences![0]).toBe(0.7);
   });
 });

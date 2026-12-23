@@ -1,4 +1,7 @@
-"""Construye `apps/web/public/models/heart.glb` desde BodyParts3D.
+"""Construye los moldes de `docs/fase-d/heart-casts.glb` desde BodyParts3D.
+
+Son la entrada de `docs/fase-i/build-chambers.py`, que saca de ellos las cámaras
+huecas que se publican en `apps/web/public/models/heart.glb`.
 
 El modelo anatómico de la fase D no se versiona como binario opaco: se
 reconstruye desde su fuente original con este script, que es lo que hace
@@ -33,7 +36,7 @@ MESH_ARCHIVE = "isa_BP3D_4.0_obj_99.zip"
 ELEMENT_MAPS = ("partof_element_parts.txt", "isa_element_parts.txt")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = REPO_ROOT / "apps" / "web" / "public" / "models" / "heart.glb"
+OUTPUT = REPO_ROOT / "docs" / "fase-d" / "heart-casts.glb"
 
 # Los diez nombres son el contrato con `heart-nodes.ts`. Cambiar uno aquí sin
 # cambiarlo allí hace que `bindHeartNodes` falle en la carga, que es

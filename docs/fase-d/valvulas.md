@@ -1,5 +1,10 @@
 # Las cuatro válvulas
 
+> Desde la fase I este script trabaja sobre `docs/fase-d/heart-casts.glb`. El
+> ciclo, los instantes y las valvas auriculoventriculares son los de aquí; las
+> sigmoideas se reconstruyen para una raíz hueca y todas se mueven con el campo
+> del corazón. Ver `docs/fase-i/camaras-huecas.md`.
+
 Las válvulas del modelo se abren y se cierran con el mismo reloj que dibuja el
 trazado. No es una animación en bucle sincronizada a ojo: los instantes salen
 del motor, viajan por el mismo mensaje que las contracciones y se consultan con
@@ -282,7 +287,7 @@ valva no se vea y que cerrada no deje pasar— son trazado de rayos. Sirve tambi
 donde embree tarda segundos. Sin ninguno de los dos el script para al principio y
 lo dice.
 
-Parte del `heart.glb` que ya existe —del que conserva el miocardio sintetizado,
+Parte del `heart-casts.glb` que ya existe —del que conserva el miocardio sintetizado,
 que no sale de BodyParts3D— y rehace todo lo demás desde la fuente. Se puede
 volver a ejecutar sobre su propia salida. Con `--validate-only` no escribe nada
 y con `--preview <png>` deja tres proyecciones de las once valvas cerradas y

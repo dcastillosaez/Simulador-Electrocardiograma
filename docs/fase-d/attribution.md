@@ -1,6 +1,7 @@
 # Atribución del modelo anatómico
 
-`apps/web/public/models/heart.glb` es obra derivada de **BodyParts3D**.
+`apps/web/public/models/heart.glb` y los moldes de los que sale,
+`docs/fase-d/heart-casts.glb`, son obra derivada de **BodyParts3D**.
 
 > BodyParts3D, Copyright© The Database Center for Life Science licensed by
 > CC Attribution-Share Alike 2.1 Japan.
@@ -16,12 +17,13 @@ su porción extrapulmonar, renombrado al contrato de la fase D, recentrado de
 cada nodo en su propio centro geométrico, normalización de escala y
 exportación a glTF 2.0 binario. El procedimiento entero está en
 `build-heart-model.py`; el detalle de qué se incluyó y por qué, en
-`anatomy-source.md`.
+`anatomy-source.md`. Sobre esos moldes, `docs/fase-i/build-chambers.py`
+ahueca las cámaras, sintetiza la pared y reconstruye las sigmoideas.
 
 ## Qué obliga la licencia
 
-**Compartir igual.** El `heart.glb` derivado se distribuye bajo la misma
-licencia, CC BY-SA 2.1 Japón. Esto viaja con el fichero: si algún día el
+**Compartir igual.** Los dos `.glb` derivados se distribuyen bajo la misma
+licencia, CC BY-SA 2.1 Japón. Esto viaja con los ficheros: si algún día el
 proyecto deja de ser docente y se cierra o se comercializa, este modelo no
 puede acompañarlo sin más y hay que sustituirlo.
 

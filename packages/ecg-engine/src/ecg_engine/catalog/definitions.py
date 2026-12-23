@@ -592,6 +592,8 @@ DEFINITIONS: tuple[RhythmDefinition, ...] = (
             ventricular_mode=ContractionMode.SYNCHRONOUS,
             atrial_amplitude=0.5,
             ventricular_amplitude=0.55,
+            # Activación de músculo a músculo: las paredes no tiran a la vez.
+            ejection_fraction=0.45,
         ),
     ),
     RhythmDefinition(

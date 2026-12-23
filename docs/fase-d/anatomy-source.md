@@ -1,5 +1,9 @@
 # De dónde sale `heart.glb`
 
+> Desde la fase I este procedimiento produce los **moldes**,
+> `docs/fase-d/heart-casts.glb`. El `heart.glb` que se publica, con cámaras
+> huecas, sale de ellos: ver `docs/fase-i/camaras-huecas.md`.
+
 El modelo anatómico de la fase D no es un binario que alguien exportó una vez
 desde Blender y nadie sabe reproducir. Se construye con
 `build-heart-model.py`, que descarga la fuente original, selecciona las

@@ -6,6 +6,11 @@ aquí y qué espera una revisión humana. La especificación es
 
 Última revisión: 5 de noviembre de 2026 · rama `claude/fase-h-propagacion-electrica`
 
+> La fase I cambió la geometría sobre la que se apoya esta: la conducción y el
+> mapa de activación se regeneraron sobre cámaras huecas y se deforman con el
+> campo común. Lo que aquí se dice de grupos, pivotes, `DEFORMATION` y la malla
+> `Myocardium` describe la versión anterior. Ver `docs/fase-i/camaras-huecas.md`.
+
 ## Resumen
 
 | Fase | Estado | Verificado ejecutándolo | Pendiente de una persona |

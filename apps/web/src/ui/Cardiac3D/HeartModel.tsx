@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
-import { DoubleSide, Group, Mesh, MeshStandardMaterial, Plane, Vector3 } from "three";
-import { applyExcursion, type ConductionGroupName } from "./HeartAnimator";
-import { HEART_NODE_NAMES, bindHeartNodes, type HeartNodeName, type Object3DLike } from "./heart-nodes";
+import { MeshBasicMaterial, MeshStandardMaterial, Plane, Vector3, type Mesh } from "three";
+import { applyPose, followPose, type PosableMesh } from "./HeartAnimator";
+import {
+  HEART_NODE_NAMES,
+  bindBloodNodes,
+  bindHeartNodes,
+  type HeartNodeName,
+  type HeartNodes,
+  type Object3DLike,
+} from "./heart-nodes";
 import {
   APPEARANCE,
+  BLOOD_APPEARANCE,
   GHOST_OPACITY,
   VALVE_APPEARANCE,
   groupIsVisible,
@@ -15,7 +23,8 @@ import {
 } from "./heart-appearance";
 import { VALVE_LEAFLET_NAMES, bindValveNodes } from "./heart-valves";
 import { applyAperture } from "./ValveAnimator";
-import { excursionFor, ventricularFlow } from "./chamber-excursion";
+import { cardiacMotionAt } from "./cardiac-motion";
+import { attachMotionToMesh } from "./motion/motion-geometry";
 import {
   CUT_AXES,
   CUT_AXIS_ORDER,
@@ -23,13 +32,21 @@ import {
   type ActiveCut,
   type CutAxis,
 } from "./heart-cut";
+import { HeartCutaway, type CutSolid } from "./HeartCutaway";
+import { RENDER_ORDER } from "./render-order";
 import {
-  CLIPPED_MESH_ORDER,
-  HeartCutaway,
-  createCapMaterial,
-} from "./HeartCutaway";
+  FLUID_SECTION_OPACITY,
+  createDepthMaterial,
+  createFluidMaterial,
+  createLeafletMaterial,
+  injectGlass,
+  setClipping,
+  setOpacity,
+} from "./heart-materials";
+import { createBloodPoints, moveBloodPoints, visibleSegments } from "./blood/blood-points";
 import type { CardiacTimeline } from "../../cardiac/cardiac-timeline";
 import type { ValveTimeline } from "../../cardiac/valve-timeline";
+import type { VolumeTimeline } from "../../cardiac/volume-timeline";
 import type { ElectricalTimeline } from "../../cardiac/electrical-timeline";
 import type { HeartStateTimeline } from "../../cardiac/heart-state-timeline";
 import type { PlaybackClock } from "../../cardiac/playback-clock";
@@ -55,16 +72,17 @@ export interface HeartModelProps {
   heartStates: MutableRefObject<HeartStateTimeline>;
   timeline: MutableRefObject<CardiacTimeline>;
   valves: MutableRefObject<ValveTimeline>;
+  volumes: MutableRefObject<VolumeTimeline>;
   electrical: MutableRefObject<ElectricalTimeline>;
   heartState: HeartStateValues | null;
   /** Grupos aislados. Vacío significa el corazón entero. */
   isolated: ReadonlySet<HeartGroup>;
-  /** Opacidad de lo que está visible, de 0 a 1. */
-  opacity: number;
-  /** Enseña la capa de miocardio sintetizado. Apagada por defecto: es
-   * geometría derivada, no anatomía de la fuente, y además tapa las cavidades
-   * desde fuera. */
-  showMyocardium: boolean;
+  /** Opacidad de la pared visible, de 0 a 1. Las valvas, la sangre y la
+   * conducción no la siguen: es la pared la que las tapa. */
+  wallOpacity: number;
+  /** Enseña la sangre: el volumen que llena cada cámara y las partículas que lo
+   * recorren. */
+  showBlood: boolean;
   /** Cortes anatómicos activos. Vacío deja el corazón entero. No son
    * excluyentes: dos planos abren una esquina y tres un octante. */
   cuts: ActiveCut[];
@@ -75,16 +93,26 @@ export interface HeartModelProps {
   onSelectStructure?: (structure: ConductionStructure | null) => void;
 }
 
+const asMesh = (nodes: HeartNodes, name: HeartNodeName) => nodes[name] as unknown as Mesh;
+
+/** El corazón: nueve paredes huecas, la sangre que contienen, once valvas entre
+ * ellas y la conducción dentro del músculo.
+ *
+ * Todo se mueve con la misma postura —dos números, la sístole ventricular y la
+ * auricular— que la GPU convierte en deformación. No hay escalas ni pivotes: una
+ * pared que se contrae baja su anillo, se engrosa y reduce la luz a la vez, y lo
+ * que cuelga de ella la acompaña porque pregunta al mismo campo. */
 export function HeartModel({
   clock,
   heartStates,
   timeline,
   valves,
+  volumes,
   electrical,
   heartState: latestHeartState,
   isolated,
-  opacity,
-  showMyocardium,
+  wallOpacity,
+  showBlood,
   cuts,
   showConduction,
   conductionUniforms,
@@ -92,36 +120,43 @@ export function HeartModel({
   onSelectStructure,
 }: HeartModelProps) {
   const { scene } = useGLTF(HEART_MODEL_URL);
-  const nodes = useMemo(
-    () => bindHeartNodes(scene as unknown as Object3DLike),
-    [scene]
-  );
-  const valveNodes = useMemo(
-    () => bindValveNodes(scene as unknown as Object3DLike),
-    [scene]
-  );
-  const conductionGroups = useRef<Partial<Record<ConductionGroupName, Group>>>({});
+  const { walls, blood, leaflets, posable } = useMemo(() => {
+    const root = scene as unknown as Object3DLike;
+    const bound = {
+      walls: bindHeartNodes(root),
+      blood: bindBloodNodes(root),
+      leaflets: bindValveNodes(root),
+    };
+    // Las poses de la contracción se añaden una vez, al cargar. Las valvas las
+    // llevan también, pero sus pesos los escribe `applyAperture`.
+    const list: PosableMesh[] = [];
+    for (const name of HEART_NODE_NAMES) {
+      for (const nodes of [bound.walls, bound.blood]) {
+        const mesh = asMesh(nodes, name);
+        list.push(Object.assign(mesh, { slots: attachMotionToMesh(mesh) }));
+      }
+    }
+    for (const name of VALVE_LEAFLET_NAMES) {
+      attachMotionToMesh(bound.leaflets[name] as unknown as Mesh);
+    }
+    return { ...bound, posable: list };
+  }, [scene]);
+  const conductionMesh = useRef<PosableMesh | null>(null);
 
-  // Un material por estructura, creado una vez. El `.glb` no trae ninguno
-  // —solo posiciones y normales—, así que sin esto Three.js aplica su blanco
-  // por defecto a las nueve y el corazón se ve como un bloque gris de una
-  // pieza. No es que al modelo le falten cavidades: es que estaban todas del
-  // mismo color.
   // La activación del tejido (fase H4): un uniforme por tejido, compartido por
-  // las cinco mallas que se activan, y dos atributos por vértice que se añaden
+  // las paredes de las cuatro cámaras, y dos atributos por vértice que se añaden
   // una vez al cargar. Las mallas cuyo número de vértices no cuadra con el
   // mapa se quedan sin activación (ver `attachActivation`).
   const tissueUniforms = useMemo(() => createTissueUniforms(), []);
   const activated = useMemo(() => {
     const ok = new Set<HeartNodeName>();
     for (const name of ACTIVATED_MESHES) {
-      const mesh = nodes[name] as unknown as Mesh;
-      if (mesh.geometry && attachActivation(name, mesh.geometry)) ok.add(name);
+      if (attachActivation(name, asMesh(walls, name).geometry)) ok.add(name);
     }
     return ok;
-  }, [nodes]);
+  }, [walls]);
 
-  const materials = useMemo(() => {
+  const wallMaterials = useMemo(() => {
     const table = {} as Record<HeartNodeName, MeshStandardMaterial>;
     for (const name of HEART_NODE_NAMES) {
       const look = APPEARANCE[name];
@@ -133,43 +168,25 @@ export function HeartModel({
         metalness: 0.04,
       });
       if (activated.has(name)) injectActivation(table[name], tissueUniforms);
+      injectGlass(table[name]);
     }
     return table;
   }, [activated, tissueUniforms]);
 
-  useEffect(() => {
-    tissueUniforms.uActivationOn.value = showConduction ? 1 : 0;
-  }, [tissueUniforms, showConduction]);
-
-  // Un solo material para las once valvas: las cuatro válvulas comparten
-  // aspecto, y darle a cada valva el suyo serían once programas de sombreado
-  // que recompilar cada vez que cambia el aislamiento para pintar exactamente
-  // lo mismo.
-  const valveMaterial = useMemo(
-    () =>
-      new MeshStandardMaterial({
-        color: VALVE_APPEARANCE.color,
-        roughness: VALVE_APPEARANCE.roughness,
-        metalness: 0.04,
-        // Una valva es una membrana abierta de medio milímetro: vista desde el
-        // lado de la aurícula se le ve la cara interior. Sin `DoubleSide`
-        // desaparecería justo desde la mitad de los ángulos de cámara.
-        side: DoubleSide,
-      }),
+  const shared = useMemo(
+    () => ({
+      systemic: createFluidMaterial(BLOOD_APPEARANCE.systemic.fluid),
+      pulmonary: createFluidMaterial(BLOOD_APPEARANCE.pulmonary.fluid),
+      leaflet: createLeafletMaterial(VALVE_APPEARANCE.color, VALVE_APPEARANCE.roughness),
+      depth: createDepthMaterial(),
+      // Las caras que separan la sangre de una cámara de la de la siguiente están
+      // en mitad de un orificio. Cierran el sólido para el corte, pero no son
+      // una superficie: no se dibujan.
+      divider: new MeshBasicMaterial({ visible: false }),
+    }),
     []
   );
-
-  // Un material de tapa por estructura, con su mismo color. Se crean siempre,
-  // aunque no haya corte: son nueve materiales que no se dibujan si el grupo
-  // de tapas no está montado, y crearlos y destruirlos al vuelo cada vez que
-  // se activa el corte daría un tirón en el primer fotograma.
-  const capMaterials = useMemo(() => {
-    const table = {} as Record<HeartNodeName, MeshStandardMaterial>;
-    for (const name of HEART_NODE_NAMES) {
-      table[name] = createCapMaterial(APPEARANCE[name].color);
-    }
-    return table;
-  }, []);
+  const bloodPoints = useMemo(() => createBloodPoints(), []);
 
   // Un plano por eje, creados una vez. Three.js guarda la referencia dentro
   // de cada material, así que hay que mover *estos* objetos, no sustituirlos:
@@ -184,25 +201,35 @@ export function HeartModel({
     return table;
   }, []);
 
-  // La lista que reciben los materiales. Se reconstruye solo cuando cambia
-  // qué ejes están activos, no cuando se mueve un mando: el número de planos
-  // está cocido en el programa de sombreado y cambiarlo obliga a recompilar.
+  // Se reconstruye solo cuando cambia qué ejes están activos, no cuando se mueve
+  // un mando: el número de planos está cocido en el programa de sombreado y
+  // cambiarlo obliga a recompilar. De ahí que dependa de una clave de texto.
+  const activeAxes = cuts.map((cut) => cut.axis).join(",");
   const activePlanes = useMemo(
-    () => cuts.map((cut) => planes[cut.axis]),
-    [planes, cuts]
+    () =>
+      activeAxes === "" ? null : activeAxes.split(",").map((axis) => planes[axis as CutAxis]),
+    [planes, activeAxes]
   );
 
   // La escena viene del caché de `useGLTF` y sobrevive a este componente, así
   // que los materiales hay que soltarlos a mano: cambiar de preset de cámara
   // remonta el `Canvas`, y sin esto se acumularía un juego por cada cambio de
   // vista.
+  useEffect(
+    () => () => {
+      for (const material of Object.values(wallMaterials)) material.dispose();
+      for (const material of Object.values(shared)) material.dispose();
+      for (const { geometry, material } of bloodPoints) {
+        geometry.dispose();
+        material.dispose();
+      }
+    },
+    [wallMaterials, shared, bloodPoints]
+  );
+
   useEffect(() => {
-    return () => {
-      for (const material of Object.values(materials)) material.dispose();
-      for (const material of Object.values(capMaterials)) material.dispose();
-      valveMaterial.dispose();
-    };
-  }, [materials, capMaterials, valveMaterial]);
+    tissueUniforms.uActivationOn.value = showConduction ? 1 : 0;
+  }, [tissueUniforms, showConduction]);
 
   useEffect(() => {
     for (const cut of cuts) {
@@ -211,112 +238,72 @@ export function HeartModel({
   }, [planes, cuts]);
 
   useEffect(() => {
-    const list = activePlanes.length === 0 ? null : activePlanes;
-    for (const name of HEART_NODE_NAMES) {
-      const mesh = nodes[name] as unknown as Mesh;
-      const material = materials[name];
-      // El número de planos de recorte se compila dentro del sombreador, así
-      // que pasar de uno a dos exige recompilar. Cambiar la constante de un
-      // plano ya existente no: eso es un uniforme y se recoge solo.
-      const antes = material.clippingPlanes?.length ?? 0;
-      material.clippingPlanes = list;
-      if (antes !== activePlanes.length) material.needsUpdate = true;
-      // Las mallas de color van detrás de todas las pasadas de stencil y de
-      // todas las tapas. Con el orden por defecto —cero para todo— la tapa se
-      // dibujaría antes de que el stencil dijera dónde va.
-      mesh.renderOrder = list === null ? 0 : CLIPPED_MESH_ORDER;
-    }
+    // Todo lo del corazón se recorta con los mismos planos. Sin esto las valvas o
+    // las partículas se quedarían flotando delante de la sección.
+    for (const material of Object.values(wallMaterials)) setClipping(material, activePlanes);
+    for (const material of Object.values(shared)) setClipping(material, activePlanes);
+    for (const { material } of bloodPoints) setClipping(material, activePlanes);
+  }, [wallMaterials, shared, bloodPoints, activePlanes]);
 
-    // Las valvas se recortan con los mismos planos. Sin esto se quedarían
-    // flotando delante de la sección, que es la forma más rápida de que un
-    // corte anatómico deje de leerse como un corte.
-    const before = valveMaterial.clippingPlanes?.length ?? 0;
-    valveMaterial.clippingPlanes = list;
-    if (before !== activePlanes.length) valveMaterial.needsUpdate = true;
-    for (const name of VALVE_LEAFLET_NAMES) {
-      const mesh = valveNodes[name] as unknown as Mesh;
-      // Detrás de las mallas de color: una valva vive dentro de la cavidad, y
-      // con un corte abierto tiene que dibujarse después de la tapa que la
-      // destapa.
-      mesh.renderOrder = list === null ? 0 : CLIPPED_MESH_ORDER + 1;
-    }
-  }, [nodes, materials, activePlanes, valveNodes, valveMaterial]);
-
-  const hidden = useMemo(
-    () => new Set<HeartNodeName>(showMyocardium ? [] : ["Myocardium"]),
-    [showMyocardium]
-  );
+  const visible = useMemo(() => visibleNodes(isolated), [isolated]);
+  const segments = useMemo(() => visibleSegments(isolated), [isolated]);
 
   useEffect(() => {
-    const visible = visibleNodes(isolated);
     for (const name of HEART_NODE_NAMES) {
-      const mesh = nodes[name] as unknown as Mesh;
-      const material = materials[name];
-      const alpha = opacityFor(name, visible, opacity);
-      // Apagar el nodo entero, no bajarle la opacidad: un miocardio fantasma
-      // seguiría velando lo que hay debajo.
-      mesh.visible = !hidden.has(name);
+      const wall = asMesh(walls, name);
+      const alpha = opacityFor(name, visible, wallOpacity);
+      setOpacity(wallMaterials[name], alpha);
+      wall.material = wallMaterials[name];
+      wall.renderOrder =
+        alpha >= 1
+          ? RENDER_ORDER.opaqueWall
+          : visible.has(name)
+            ? RENDER_ORDER.wall
+            : RENDER_ORDER.ghost;
 
-      const translucent = alpha < 1;
-
-      // `opacity` es un uniforme y se recoge sola. `transparent` no: cambia el
-      // programa de sombreado y el renderizador no se entera hasta que se le
-      // marca `needsUpdate`. Sin esta línea los mandos de aislamiento y
-      // opacidad no hacen nada visible —el estado de React cambia, el material
-      // también, y la escena sigue igual—, que es exactamente el fallo que
-      // tuvo esta escena hasta que se probó en la aplicación.
-      //
-      // Se marca solo cuando el flag cambia de verdad: recompilar en cada
-      // movimiento del slider costaría un tirón por cada píxel arrastrado.
-      if (material.transparent !== translucent) {
-        material.transparent = translucent;
-        material.needsUpdate = true;
+      const fluid = asMesh(blood, name);
+      const { geometry } = fluid;
+      if (geometry.groups.length === 0) {
+        const surface = (fluid.userData.wallIndexCount as number | undefined) ?? Infinity;
+        const total = geometry.getIndex()?.count ?? 0;
+        geometry.addGroup(0, Math.min(surface, total), 0);
+        geometry.addGroup(surface, Math.max(0, total - surface), 1);
       }
-      material.opacity = alpha;
-      // Lo translúcido no escribe profundidad: si lo hiciera, una estructura
-      // fantasma delante taparía a la que se está aislando, que es justo lo
-      // contrario de lo que pide quien la aisló.
-      material.depthWrite = !translucent;
-      mesh.material = material;
-
-      // La tapa hereda la misma opacidad: una estructura apartada tiene que
-      // ser fantasma también por dentro del corte, o el aislamiento se rompe
-      // justo en la superficie que más se mira.
-      const cap = capMaterials[name];
-      if (cap.transparent !== translucent) {
-        cap.transparent = translucent;
-        cap.needsUpdate = true;
-      }
-      cap.opacity = alpha;
-      cap.depthWrite = !translucent;
+      fluid.material = [shared[APPEARANCE[name].circuit], shared.divider];
+      fluid.renderOrder = RENDER_ORDER.bloodFluid;
+      // Una cámara apartada se queda sin su sangre: un fantasma con el líquido
+      // dentro seguiría siendo lo que más se ve.
+      fluid.visible = showBlood && visible.has(name);
     }
 
-    // Las válvulas son un grupo más, con el mismo trato: en el corazón entero
-    // se ven con la opacidad del mando, y aisladas dejan el resto en
-    // fantasma. Es el modo en que este grupo se usa de verdad — enterradas
-    // dentro de las cavidades no se ven, y con las cámaras insinuadas se ve
-    // exactamente lo que hacen.
-    const valveAlpha = groupIsVisible("valves", isolated) ? opacity : GHOST_OPACITY;
-    const valveTranslucent = valveAlpha < 1;
-    if (valveMaterial.transparent !== valveTranslucent) {
-      valveMaterial.transparent = valveTranslucent;
-      valveMaterial.needsUpdate = true;
-    }
-    valveMaterial.opacity = valveAlpha;
-    valveMaterial.depthWrite = !valveTranslucent;
+    // Las válvulas son un grupo más: aisladas, dejan el resto en fantasma.
+    setOpacity(shared.leaflet, groupIsVisible("valves", isolated) ? 1 : GHOST_OPACITY);
     for (const name of VALVE_LEAFLET_NAMES) {
-      (valveNodes[name] as unknown as Mesh).material = valveMaterial;
+      const mesh = leaflets[name] as unknown as Mesh;
+      mesh.material = shared.leaflet;
+      mesh.renderOrder = RENDER_ORDER.inner;
     }
-  }, [
-    nodes,
-    materials,
-    capMaterials,
-    isolated,
-    opacity,
-    hidden,
-    valveNodes,
-    valveMaterial,
-  ]);
+  }, [walls, blood, leaflets, wallMaterials, shared, visible, isolated, wallOpacity, showBlood]);
+
+  const solids = useMemo<CutSolid[]>(() => {
+    const shown = HEART_NODE_NAMES.filter((name) => visible.has(name));
+    return [
+      // La sección de la pared es opaca aunque la pared no lo sea: es lo que
+      // enseña cuánto músculo hay.
+      ...shown.map((name) => ({
+        key: name,
+        mesh: asMesh(walls, name),
+        color: APPEARANCE[name].color,
+        opacity: 1,
+      })),
+      ...(showBlood ? shown : []).map((name) => ({
+        key: `Blood${name}`,
+        mesh: asMesh(blood, name),
+        color: BLOOD_APPEARANCE[APPEARANCE[name].circuit].fluid,
+        opacity: FLUID_SECTION_OPACITY,
+      })),
+    ];
+  }, [walls, blood, visible, showBlood]);
 
   useFrame(() => {
     // El reloj es la cabeza de reproducción del buffer, NUNCA el reloj de
@@ -330,76 +317,107 @@ export function HeartModel({
     //
     // En el repaso, el cursor manda en vez de la cabeza: `clock` devuelve uno u
     // otro y aquí no se distingue. Todo lo que sigue es función pura de `tS`,
-    // así que el mismo instante da la misma pose llegando desde delante,
+    // así que el mismo instante da la misma imagen llegando desde delante,
     // desde detrás o a cualquier velocidad.
     const tS = clock.timeS;
     if (tS === null) return;
 
     const heartState = heartStates.current.valuesAt(tS) ?? latestHeartState;
+    const motion = cardiacMotionAt(tS, timeline.current, volumes.current, heartState);
 
-    const atria = excursionFor("atria", tS, timeline.current, heartState);
-    // La conducción recibe la escala en la misma llamada que las cámaras: si
-    // fuera en otra, un fotograma podría dibujar el His con la excursión del
-    // anterior y el corazón con la de este.
-    applyExcursion(
-      nodes,
+    // Pared, sangre, valvas y conducción, en la misma llamada: si fueran en
+    // otra, un fotograma podría dibujar el His con la postura del anterior y el
+    // corazón con la de este.
+    applyPose(posable, motion.pose);
+    if (conductionMesh.current) applyPose([conductionMesh.current], motion.pose);
+    applyAperture(
+      leaflets,
       {
-        atria,
-        ventricles: excursionFor("ventricles", tS, timeline.current, heartState),
+        // La patada auricular *es* la sístole auricular: la misma contracción que
+        // encoge la aurícula levanta la onda A.
+        atrioventricular: valves.current.apertureAt(
+          "atrioventricular",
+          tS,
+          motion.pose.atria
+        ),
+        semilunar: valves.current.apertureAt("semilunar", tS, motion.outflow),
       },
-      conductionGroups.current
+      motion.pose
     );
+    if (showBlood) moveBloodPoints(bloodPoints, motion, segments);
 
-    // El mismo `tS` que acaba de mover las cámaras. Que sea el mismo no es un
-    // detalle de implementación: es lo único que garantiza que la mitral se
-    // cierre en el fotograma en que el ventrículo empieza a contraerse, y que
-    // las dos cosas coincidan con el QRS que el trazado está pintando.
-    // La misma excursión auricular que acaba de encoger las aurículas levanta
-    // la onda A de la mitral y la tricúspide. No se recalcula ni se aproxima:
-    // la patada auricular *es* la sístole auricular, y quién decide cuándo
-    // ocurre es el servidor.
     // El pulso, del mismo `tS`. Se escribe aunque la capa esté apagada: son
     // siete pares de números, y así encenderla no enseña un fotograma viejo.
     writePulseUniforms(electrical.current, tS, conductionUniforms);
     writeTissueUniforms(electrical.current, tS, tissueUniforms);
     writeContinuousActivity(heartState, tS, conductionUniforms, tissueUniforms);
-
-    applyAperture(valveNodes, {
-      atrioventricular: valves.current.apertureAt("atrioventricular", tS, atria),
-      semilunar: valves.current.apertureAt(
-        "semilunar",
-        tS,
-        ventricularFlow(tS, timeline.current, heartState)
-      ),
-    });
   });
 
   return (
     <>
       <primitive object={scene} />
+      {HEART_NODE_NAMES.map((name) => {
+        const shown = visible.has(name);
+        if (shown && wallOpacity >= 1) return null;
+        return (
+          <WallDepth
+            key={`depth-${name}`}
+            wall={asMesh(walls, name)}
+            material={shared.depth}
+            renderOrder={shown ? RENDER_ORDER.wallDepth : RENDER_ORDER.ghostDepth}
+          />
+        );
+      })}
+      {showBlood &&
+        bloodPoints.map(({ side, geometry, material }) => (
+          <points
+            key={side}
+            geometry={geometry}
+            material={material}
+            renderOrder={RENDER_ORDER.bloodCells}
+            // Las posiciones cambian en cada fotograma: su esfera envolvente
+            // sería siempre la de otro.
+            frustumCulled={false}
+          />
+        ))}
       <ConductionSystem
-        nodes={nodes}
         uniforms={conductionUniforms}
-        groups={conductionGroups}
+        meshRef={conductionMesh}
         visible={showConduction}
-        // Mismo trato que las válvulas: con su grupo aislado o sin aislar
-        // nada se ve con la opacidad del mando; si se aísla otra cosa, queda
-        // en fantasma.
-        opacity={groupIsVisible("conduction", isolated) ? opacity : GHOST_OPACITY}
-        planes={activePlanes.length === 0 ? null : activePlanes}
-        renderOrder={activePlanes.length === 0 ? 0 : CLIPPED_MESH_ORDER + 1}
+        opacity={groupIsVisible("conduction", isolated) ? 1 : GHOST_OPACITY}
+        planes={activePlanes}
+        renderOrder={RENDER_ORDER.inner}
         selected={selectedStructure}
         onSelect={onSelectStructure}
       />
-      {activePlanes.length > 0 && (
-        <HeartCutaway
-          nodes={nodes}
-          planes={activePlanes}
-          capMaterials={capMaterials}
-          hidden={hidden}
-        />
-      )}
+      {activePlanes !== null && <HeartCutaway solids={solids} planes={activePlanes} />}
     </>
+  );
+}
+
+/** La pasada de profundidad de una pared translúcida (ver `render-order.ts`). */
+function WallDepth({
+  wall,
+  material,
+  renderOrder,
+}: {
+  wall: Mesh;
+  material: MeshBasicMaterial;
+  renderOrder: number;
+}) {
+  const follow = useCallback(
+    (mesh: Mesh | null) => {
+      if (mesh) followPose(mesh, wall);
+    },
+    [wall]
+  );
+  return (
+    <mesh
+      ref={follow}
+      geometry={wall.geometry}
+      material={material}
+      renderOrder={renderOrder}
+    />
   );
 }
 

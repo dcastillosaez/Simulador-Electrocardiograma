@@ -84,6 +84,8 @@ describe("useCardiacTimeline", () => {
     act(() => runtime.emit("cardiacEvents", EVENTS));
 
     expect(result.current.valves.current.size).toBe(1);
+    // Y los volúmenes, que salen de las mismas válvulas.
+    expect(result.current.volumes.current.size).toBe(1);
   });
 
   it("aguanta un mensaje sin válvulas", () => {
@@ -142,6 +144,7 @@ describe("useCardiacTimeline", () => {
 
     expect(result.current.timeline.current.size).toBe(0);
     expect(result.current.valves.current.size).toBe(0);
+    expect(result.current.volumes.current.size).toBe(0);
   });
 
   it("se desuscribe al desmontar", () => {

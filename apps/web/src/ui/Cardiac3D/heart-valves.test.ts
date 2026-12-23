@@ -10,14 +10,13 @@ import {
 import { HEART_NODE_NAMES } from "./heart-nodes";
 
 function leaflet(name: string): MorphableLike {
-  return { name, children: [], scale: { x: 1, y: 1, z: 1 }, morphTargetInfluences: [0] };
+  return { name, children: [], morphTargetInfluences: [0] };
 }
 
 function model(names: readonly string[] = VALVE_LEAFLET_NAMES): MorphableLike {
   return {
     name: "Heart",
     children: names.map(leaflet),
-    scale: { x: 1, y: 1, z: 1 },
   };
 }
 
@@ -73,7 +72,6 @@ describe("bindValveNodes", () => {
     const root: MorphableLike = {
       name: "Scene",
       children: [model()],
-      scale: { x: 1, y: 1, z: 1 },
     };
 
     expect(Object.keys(bindValveNodes(root))).toHaveLength(11);

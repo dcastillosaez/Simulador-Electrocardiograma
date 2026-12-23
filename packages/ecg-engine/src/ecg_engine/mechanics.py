@@ -89,6 +89,25 @@ class MechanicalProfile:
     Normal 50-100 ms. Es lo que impide que la diástole empiece en el mismo
     instante en que termina la eyección."""
 
+    ejection_fraction: float = 0.60
+    """Qué parte del ventrículo lleno se vacía en cada sístole. En reposo lo
+    normal está entre 0,52 y 0,72 (recomendaciones ASE/EACVI de 2015). No es
+    lo mismo que `ventricular_amplitude`: un ventrículo puede moverse poco y
+    descoordinado, o moverse bien y expulsar poco porque no le ha dado tiempo a
+    llenarse. Lo segundo no se declara: sale solo de la duración de la diástole
+    y de `filling_time_constant_s`."""
+
+    passive_filling_fraction: float = 0.80
+    """Qué parte del llenado ocurre sola, sin sístole auricular. El resto es la
+    patada auricular: en torno a un 20 % en reposo, y es lo que pierde una
+    fibrilación auricular."""
+
+    filling_time_constant_s: float = 0.07
+    """Cuánto tarda el llenado rápido en alcanzar su caudal máximo (la onda E
+    del Doppler, 60-100 ms). A los 280 ms de abrirse la mitral ha pasado el
+    90 % del llenado pasivo, y por eso una taquicardia que deja 100 ms de
+    diástole expulsa poco por mucho que el músculo esté sano."""
+
 
 NORMAL_PROFILE = MechanicalProfile(
     atrial_mode=ContractionMode.SYNCHRONOUS,

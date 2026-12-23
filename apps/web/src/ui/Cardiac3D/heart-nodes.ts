@@ -5,11 +5,11 @@
  * en vez de un error. Aquí, si falta un nombre, la carga falla con un
  * mensaje que dice cuál.
  *
- * Son nueve y no diez: el brief listaba también `Septum`, pero BodyParts3D
- * no trae malla del tabique interventricular y no hay de dónde sacarla sin
- * inventarla. No se pierde nada en esta entrega —el tabique no se ve desde
- * fuera en un modelo sólido— y donde hará falta es en el corte anatómico de
- * la Entrega 3. Ver `docs/fase-d/anatomy-source.md`. */
+ * Cada una es una **pared**: un sólido hueco con el grosor que le toca a esa
+ * cámara o a ese vaso, por dentro del cual corre la sangre. El tabique no es una
+ * estructura aparte: es la pared que comparten los dos ventrículos. Las genera
+ * `docs/fase-i/build-chambers.py` a partir de BodyParts3D, que solo trae los
+ * moldes de las cavidades; ver `docs/fase-i/camaras-huecas.md`. */
 export const HEART_NODE_NAMES = [
   "LeftAtrium",
   "RightAtrium",
@@ -20,41 +20,38 @@ export const HEART_NODE_NAMES = [
   "PulmonaryVeins",
   "SuperiorVenaCava",
   "InferiorVenaCava",
-  // Sintetizado, no anatomico. BodyParts3D no trae miocardio ventricular: sus
-  // conceptos de "pared" son los musculos papilares y una membrana fina, y de
-  // los 83 elementos del corazon los 61 que no son cavidad son vasos
-  // coronarios. Esta malla se calcula engordando cada cavidad hacia fuera su
-  // propio grosor —12 mm el ventriculo izquierdo, 5 el derecho, 2,5 las
-  // auriculas— y repartiendo el espacio disputado por cercania. Ver
-  // `docs/fase-d/miocardio-y-fuente.md`.
-  //
-  // Va en la lista, y no aparte, porque asi lo recogen solas las tablas de
-  // deformacion, aspecto y tapas del corte. Lo que lo mantiene honesto es que
-  // viene apagado y se enciende a proposito.
-  "Myocardium",
 ] as const;
 
 export type HeartNodeName = (typeof HEART_NODE_NAMES)[number];
 
-/** Lo mínimo que el animador necesita de un `Object3D`. Tiparlo así en vez de
- * contra `THREE.Object3D` mantiene `HeartAnimator` y este módulo testeables
- * sin instanciar Three.js. */
+/** La sangre que contiene cada estructura, como malla propia. Las de un mismo
+ * circuito se tocan a través de las válvulas: son una sola luz troceada para
+ * poder aislar una cámara con su contenido. */
+export function bloodNodeName(name: HeartNodeName): `Blood${HeartNodeName}` {
+  return `Blood${name}`;
+}
+
+/** Lo mínimo que hace falta de un `Object3D` para buscar por nombre. Tiparlo así
+ * en vez de contra `THREE.Object3D` mantiene este módulo comprobable sin
+ * instanciar Three.js. */
 export interface Object3DLike {
   name: string;
   children: Object3DLike[];
-  scale: { x: number; y: number; z: number };
 }
 
 export type HeartNodes = Record<HeartNodeName, Object3DLike>;
 
-export function bindHeartNodes(root: Object3DLike): HeartNodes {
-  const wanted = new Set<string>(HEART_NODE_NAMES);
+function bindByName(
+  root: Object3DLike,
+  nodeName: (name: HeartNodeName) => string,
+  what: string
+): HeartNodes {
+  const wanted = new Map(HEART_NODE_NAMES.map((name) => [nodeName(name), name]));
   const found: Partial<HeartNodes> = {};
 
   const visit = (node: Object3DLike): void => {
-    if (wanted.has(node.name)) {
-      found[node.name as HeartNodeName] = node;
-    }
+    const name = wanted.get(node.name);
+    if (name !== undefined) found[name] = node;
     for (const child of node.children) visit(child);
   };
   visit(root);
@@ -62,10 +59,19 @@ export function bindHeartNodes(root: Object3DLike): HeartNodes {
   const missing = HEART_NODE_NAMES.filter((name) => found[name] === undefined);
   if (missing.length > 0) {
     throw new Error(
-      `El modelo no trae estas estructuras: ${missing.join(", ")}. ` +
-        "Comprueba los nombres de objeto en Blender antes de exportar."
+      `El modelo no trae ${what}: ${missing.map(nodeName).join(", ")}. ` +
+        "Regenera heart.glb con docs/fase-i/build-chambers.py."
     );
   }
-
   return found as HeartNodes;
+}
+
+/** Las paredes. */
+export function bindHeartNodes(root: Object3DLike): HeartNodes {
+  return bindByName(root, (name) => name, "estas estructuras");
+}
+
+/** La sangre de cada estructura. */
+export function bindBloodNodes(root: Object3DLike): HeartNodes {
+  return bindByName(root, bloodNodeName, "la sangre de estas estructuras");
 }

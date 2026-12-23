@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { CardiacTimeline } from "../../cardiac/cardiac-timeline";
 import { ValveTimeline } from "../../cardiac/valve-timeline";
+import { VolumeTimeline } from "../../cardiac/volume-timeline";
 import { ElectricalTimeline } from "../../cardiac/electrical-timeline";
 import { AnnotationTimeline } from "../../cardiac/annotation-timeline";
 import { HeartStateTimeline } from "../../cardiac/heart-state-timeline";
@@ -36,6 +37,9 @@ export interface UseCardiacTimelineResult {
    * —una contracción parte de cero, una auriculoventricular parte de abierta—.
    * Comparten el reloj, que es lo que las mantiene sincronizadas. */
   valves: MutableRefObject<ValveTimeline>;
+  /** Cuánta sangre hay en el ventrículo y cuánta ha salido. Se alimenta de los
+   * mismos eventos que las válvulas: el volumen cambia cuando hay una abierta. */
+  volumes: MutableRefObject<VolumeTimeline>;
   /** La secuencia eléctrica: tercera línea temporal del mismo mensaje y del
    * mismo reloj. Separada de las contracciones porque una disociación
    * electromecánica tiene que poder existir. */
@@ -66,6 +70,7 @@ export function useCardiacTimeline(
 ): UseCardiacTimelineResult {
   const timeline = useRef(new CardiacTimeline());
   const valves = useRef(new ValveTimeline());
+  const volumes = useRef(new VolumeTimeline());
   const electrical = useRef(new ElectricalTimeline());
   const annotations = useRef(new AnnotationTimeline());
   const heartStates = useRef(new HeartStateTimeline());
@@ -85,6 +90,7 @@ export function useCardiacTimeline(
       const horizon = liveS - clock.retentionS - PRUNE_MARGIN_S;
       timeline.current.prune(horizon);
       valves.current.prune(horizon);
+      volumes.current.prune(horizon);
       electrical.current.prune(horizon);
       annotations.current.prune(horizon);
       heartStates.current.prune(horizon);
@@ -96,6 +102,7 @@ export function useCardiacTimeline(
       // que el servidor publicara válvulas se reproduce sin ellas en vez de
       // reventar al primer mensaje.
       valves.current.push(message.valves ?? [], epoch);
+      volumes.current.push(message.events, message.valves ?? [], epoch);
       // Lo mismo para la electricidad: una sesión guardada sin este campo se
       // reproduce sin impulsos.
       electrical.current.push(message.electrical ?? [], epoch);
@@ -116,6 +123,7 @@ export function useCardiacTimeline(
       prunedAtS = null;
       timeline.current.clear();
       valves.current.clear();
+      volumes.current.clear();
       electrical.current.clear();
       annotations.current.clear();
       heartStates.current.clear();
@@ -132,5 +140,5 @@ export function useCardiacTimeline(
     };
   }, [runtime, clock, enabled]);
 
-  return { timeline, valves, electrical, annotations, heartStates, heartState };
+  return { timeline, valves, volumes, electrical, annotations, heartStates, heartState };
 }

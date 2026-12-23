@@ -49,10 +49,10 @@ function impulse(t0: number): ElectricalImpulsePayload {
 }
 
 describe("mapa de activación", () => {
-  it("cubre las cinco mallas que se activan y cuadra con el modelo", () => {
+  it("cubre las cuatro cámaras y cuadra con el modelo", () => {
     const counts = glbVertexCounts();
     expect(new Set(ACTIVATED_MESHES)).toEqual(
-      new Set(["RightAtrium", "LeftAtrium", "LeftVentricle", "RightVentricle", "Myocardium"])
+      new Set(["RightAtrium", "LeftAtrium", "LeftVentricle", "RightVentricle"])
     );
     for (const name of ACTIVATED_MESHES) {
       expect(ACTIVATION_MAP.meshes[name].vertices).toBe(counts[name]);
@@ -73,9 +73,13 @@ describe("mapa de activación", () => {
     }
   });
 
-  it("el miocardio sintetizado reparte sus vértices entre los tres tejidos", () => {
-    const { tissue } = decodeActivation("Myocardium")!;
-    const seen = new Set(tissue);
+  it("cada pared es de un solo tejido, y entre las cuatro están los tres", () => {
+    const seen = new Set<number>();
+    for (const name of ACTIVATED_MESHES) {
+      const own = new Set(decodeActivation(name)!.tissue);
+      expect(own.size).toBe(1);
+      own.forEach((t) => seen.add(t));
+    }
     expect(seen).toEqual(new Set([0, 1, 2]));
   });
 
